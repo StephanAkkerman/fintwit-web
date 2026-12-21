@@ -140,6 +140,7 @@ has a `flex` block with the last fetch, its error and the statement date.
 | `MARKET_BREADTH_INTERVAL` | `1800` | Seconds between market breadth snapshots (one row per index per NYSE session, for the breadth trend chart on `/stocks`). |
 | `BREAKOUT_SCREEN_INTERVAL` | `21600` | Seconds between stage-2 breakout screens (`/stocks` widget, MCP `breakouts`). A pass reads a few hundred weekly Yahoo charts; `0` turns the screener off. |
 | `BREAKOUT_CANDIDATES` | `240` | How many names the TradingView pre-filter hands to the Yahoo weekly check per screen (min 20). More finds more breakouts at the cost of more Yahoo requests. |
+| `SIGNA_RECORD_INTERVAL` | `1800` | Seconds between passes of the Signa recorder, which saves Signa's daily scans (once per NYSE session) and its raw, alert and curated options flow (while the market is open) to `signa_records` for later backtests; about 40 of the key's 1000 daily calls. Runs only with `SIGNA_KEY`; `0` turns it off. Rows older than 400 days are pruned. |
 | `BREAKOUT_MIN_MARKET_CAP` | `1000000000` | Smallest market cap (USD) the breakout screener considers. |
 
 ## Integrations
