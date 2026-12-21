@@ -26,6 +26,7 @@ from ..infra.repos import (
     IbkrRepo,
     PortfolioRepo,
     RedditTrendRepo,
+    SignaRecordRepo,
     TraderCallRepo,
     TweetRepo,
 )
@@ -55,6 +56,10 @@ from ..runtime.market_breadth_snapshot import (
     run_market_breadth_snapshots,
 )
 from ..runtime.options_intent import detect_options
+from ..runtime.signa_recorder import (
+    DEFAULT_INTERVAL as SIGNA_RECORD_INTERVAL,
+    run_signa_recorder,
+)
 from ..runtime.reddit_trends import (
     DEFAULT_INTERVAL as REDDIT_TREND_INTERVAL,
 )
@@ -177,6 +182,7 @@ CUSIP_TICKER_REPO = CusipTickerRepo(Session)
 MARKET_BREADTH_REPO = MarketBreadthRepo(Session)
 ADVISOR_REPO = AdvisorRepo(Session)
 BREAKOUT_REPO = BreakoutRepo(Session)
+SIGNA_RECORD_REPO = SignaRecordRepo(Session)
 BROADCAST = Broadcaster()
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.INFO)
@@ -367,6 +373,18 @@ async def lifespan(app: FastAPI):
             "[breakouts] screener worker started (interval=%ds)", breakout_interval
         )
 
+    signa_record_interval = int(
+        os.getenv("SIGNA_RECORD_INTERVAL", SIGNA_RECORD_INTERVAL)
+    )
+    signa_record_task = None
+    if signa_record_interval > 0 and has_signa_key():
+        signa_record_task = asyncio.create_task(
+            run_signa_recorder(SIGNA_RECORD_REPO, interval=signa_record_interval)
+        )
+        logger.info(
+            "[signa-recorder] worker started (interval=%ds)", signa_record_interval
+        )
+
     try:
         logger.info(
             "[startup] application ready in %.2fs",
@@ -407,6 +425,10 @@ async def lifespan(app: FastAPI):
             breakout_task.cancel()
             with suppress(asyncio.CancelledError):
                 await breakout_task
+        if signa_record_task is not None:
+            signa_record_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await signa_record_task
         if reddit_task is not None:
             reddit_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -1738,6 +1760,31 @@ async def signa_options_flow(
     if data is None:
         raise HTTPException(status_code=503, detail="Service Unavailable")
     return data
+
+
+@app.get("/api/signa/records")
+async def signa_records(
+    kind: Literal["scan", "raw_flow", "options_flow", "curated_flow"] | None = None,
+    symbol: str | None = Query(None, max_length=20),
+    since: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    until: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    after_id: int = Query(0, ge=0),
+    limit: int = Query(1000, ge=1, le=5000),
+    _=Depends(api_key_dep),
+):
+    """Signa scans and options flow saved by the recorder, oldest first.
+
+    Signa only serves these for the current day, so this is their history,
+    for backtests. Page with ``after_id`` set to the last row's ``id``.
+    """
+    return await SIGNA_RECORD_REPO.list_records(
+        kind=kind,
+        symbol=symbol,
+        since=since,
+        until=until,
+        after_id=after_id,
+        limit=limit,
+    )
 
 
 @app.get("/api/signa/dark-pool")

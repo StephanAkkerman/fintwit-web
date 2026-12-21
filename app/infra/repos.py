@@ -22,6 +22,7 @@ from .db import (
     PortfolioSnapshotRow,
     RedditTickerTrendRow,
     RedditTrendRunRow,
+    SignaRecordRow,
     TraderCallResultRow,
     TraderCallRow,
     TweetRow,
@@ -1623,3 +1624,111 @@ class AdvisorRepo:
                 )
                 await s.execute(stmt)
         return len(result_list)
+
+
+def _signa_record_row_to_dict(r: SignaRecordRow) -> dict:
+    return {
+        "kind": r.kind,
+        "record_key": r.record_key,
+        "symbol": r.symbol,
+        "session_date": r.session_date,
+        "captured_at": _iso_utc(r.captured_at),
+        "payload": r.payload,
+    }
+
+
+class SignaRecordRepo:
+    """Async repo for Signa items saved for later backtests (``signa_records``)."""
+
+    def __init__(self, session_factory: async_sessionmaker):
+        self.Session = session_factory
+
+    async def upsert_many(self, kind: str, records: Iterable[dict]) -> int:
+        """Store ``records`` under ``kind``, replacing rows with the same key.
+
+        :param records: Dicts with ``record_key``, ``session_date``, ``payload``
+            and optionally ``symbol``.
+        :return: How many records were new.
+        """
+        by_key = {r["record_key"]: r for r in records}
+        if not by_key:
+            return 0
+        now = datetime.now(timezone.utc)
+        async with self.Session() as s:
+            async with s.begin():
+                existing = {
+                    row.record_key: row
+                    for row in (
+                        await s.execute(
+                            select(SignaRecordRow).where(
+                                SignaRecordRow.kind == kind,
+                                SignaRecordRow.record_key.in_(list(by_key)),
+                            )
+                        )
+                    ).scalars()
+                }
+                for key, record in by_key.items():
+                    row = existing.get(key)
+                    if row is None:
+                        row = SignaRecordRow(kind=kind, record_key=key)
+                        s.add(row)
+                    row.symbol = record.get("symbol")
+                    row.session_date = record["session_date"]
+                    row.payload = record["payload"]
+                    row.captured_at = now
+        return len(by_key) - len(existing)
+
+    async def has_session(self, kind: str, session_date: str) -> bool:
+        """Whether any ``kind`` record is stored for ``session_date``."""
+        stmt = (
+            select(SignaRecordRow.id)
+            .where(
+                SignaRecordRow.kind == kind,
+                SignaRecordRow.session_date == session_date,
+            )
+            .limit(1)
+        )
+        async with self.Session() as s:
+            return (await s.execute(stmt)).first() is not None
+
+    async def list_records(
+        self,
+        *,
+        kind: str | None = None,
+        symbol: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        after_id: int = 0,
+        limit: int = 1000,
+    ) -> list[dict]:
+        """Return records oldest-first, for export to a backtest.
+
+        :param since: First session (YYYY-MM-DD) to include.
+        :param until: Last session (YYYY-MM-DD) to include.
+        :param after_id: Only rows stored after this id; pages a large export.
+        """
+        stmt = select(SignaRecordRow).where(SignaRecordRow.id > after_id)
+        if kind:
+            stmt = stmt.where(SignaRecordRow.kind == kind)
+        if symbol:
+            stmt = stmt.where(SignaRecordRow.symbol == symbol.upper())
+        if since:
+            stmt = stmt.where(SignaRecordRow.session_date >= since)
+        if until:
+            stmt = stmt.where(SignaRecordRow.session_date <= until)
+        stmt = stmt.order_by(SignaRecordRow.id.asc()).limit(limit)
+        async with self.Session() as s:
+            rows = (await s.execute(stmt)).scalars().all()
+        return [{"id": r.id, **_signa_record_row_to_dict(r)} for r in rows]
+
+    async def prune(self, *, keep_days: int) -> int:
+        """Drop records captured more than ``keep_days`` ago."""
+        cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+            days=max(1, keep_days)
+        )
+        async with self.Session() as s:
+            async with s.begin():
+                result = await s.execute(
+                    delete(SignaRecordRow).where(SignaRecordRow.captured_at < cutoff)
+                )
+        return result.rowcount or 0

@@ -10,6 +10,7 @@ from app.infra.repos import (
     MarketBreadthRepo,
     PortfolioRepo,
     RedditTrendRepo,
+    SignaRecordRepo,
     TweetRepo,
 )
 
@@ -159,3 +160,10 @@ async def market_breadth_repo(db_engine):
     """MarketBreadthRepo backed by an in-memory database."""
     Session = async_sessionmaker(db_engine, expire_on_commit=False)
     return MarketBreadthRepo(Session)
+
+
+@pytest_asyncio.fixture
+async def signa_record_repo(db_engine):
+    """SignaRecordRepo backed by an in-memory database."""
+    Session = async_sessionmaker(db_engine, expire_on_commit=False)
+    return SignaRecordRepo(Session)
