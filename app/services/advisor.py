@@ -35,7 +35,9 @@ ADVISOR = "advisor"
 #: Rule-based strategies the market check paper-trades. ``entry`` and ``exit``
 #: are what the check follows (and the /advisor page shows); ``max_hold_days``
 #: closes a position at that horizon's graded price when no sell came first,
-#: so it must be one of ``HORIZONS`` (None: held until a sell).
+#: so it must be one of ``HORIZONS`` (None: held until a sell). ``automatic``
+#: marks one the server trades itself (``runtime/earnings_momentum.py``); the
+#: check can read it but not log trades for it.
 PAPER_STRATEGIES: dict[str, dict] = {
     "insider_cluster": {
         "label": "Insider cluster buys",
@@ -81,6 +83,19 @@ PAPER_STRATEGIES: dict[str, dict] = {
         "exit": "Sell on a weekly close below the 30-week average, or once it "
         "is 15% below the entry price.",
         "max_hold_days": None,
+    },
+    "earnings_momentum": {
+        "label": "Earnings jump + faster sales",
+        "entry": "Up 8% or more on its results, on 3x normal volume and closing "
+        "in the upper half of the day's range, and its quarterly report shows "
+        "sales up 20% or more on the year, at least 5 points faster than the "
+        "quarter before, with a margin at least 2 points higher. The dashboard "
+        "buys these on its own.",
+        "exit": "Sold when a later report shows sales growth 5 points or more "
+        "slower than the quarter before, or when the weekly chart turns to "
+        "stage 4.",
+        "max_hold_days": None,
+        "automatic": True,
     },
 }
 #: What a paper call can be: a position is opened and closed, never sized.

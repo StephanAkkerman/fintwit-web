@@ -1164,7 +1164,8 @@ async def paper_portfolios() -> str:
     one's entry and exit rules, its paper positions (open ones marked at the
     current price, with days held) and how it has done (return, win rate of
     closed positions, hit rate of its entries after 7 and 30 days). Check the
-    open positions on every market check and log a paper ``sell`` when a
+    open positions on every market check (except in a strategy marked
+    ``automatic``, which the server trades itself) and log a paper ``sell`` when a
     strategy's exit rule is met."""
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         return truncate(await _request(client, "/api/advisor/paper", None))

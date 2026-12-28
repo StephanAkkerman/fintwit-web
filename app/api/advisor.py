@@ -271,6 +271,11 @@ async def create_call(payload: CallIn):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if strategy is not None:
+        if PAPER_STRATEGIES[strategy].get("automatic"):
+            raise HTTPException(
+                status_code=422,
+                detail=f"{strategy} is traded by the server, not by hand",
+            )
         if action not in PAPER_ACTIONS:
             raise HTTPException(
                 status_code=422,
