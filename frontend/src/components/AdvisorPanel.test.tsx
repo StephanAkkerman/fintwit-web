@@ -187,6 +187,7 @@ describe('AdvisorPanel', () => {
           closed: 1,
           win_rate: 1,
           avg_return_pct: 6.5,
+          avg_vs_benchmark_pct: 4.2,
           scores: { '7': { graded: 2, hit_rate: 0.5, avg_return_pct: 3 } },
           positions: [
             {
@@ -200,6 +201,7 @@ describe('AdvisorPanel', () => {
               status: 'open',
               price_now: 27.3,
               return_pct: 5,
+              benchmark_return_pct: 0.8,
               days_held: 3,
             },
           ],
@@ -213,7 +215,9 @@ describe('AdvisorPanel', () => {
     expect(insider).toBeGreaterThan(0)
     expect(insider).toBeLessThan(flow)
     expect(rows[insider]).toContain('+6.5%')
+    expect(rows[insider]).toContain('+4.2%')
     expect(rows[insider]).toContain('50% of 2')
+    expect(screen.getByText('VWCE +0.8%')).toBeTruthy()
     expect(screen.getByText('26.00 → 27.30')).toBeTruthy()
     expect(screen.getByText('open, 3d')).toBeTruthy()
   })

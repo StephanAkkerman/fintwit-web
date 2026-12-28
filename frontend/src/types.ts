@@ -1827,7 +1827,10 @@ export interface PaperPosition {
   exit_reason: string | null;
   status: "open" | "closed";
   price_now: number | null;
+  /** After the cost of buying and selling. */
   return_pct: number | null;
+  /** VWCE over the same days. */
+  benchmark_return_pct?: number | null;
   days_held: number | null;
 }
 
@@ -1843,8 +1846,10 @@ export interface PaperPortfolio {
   closed: number;
   /** Share of closed positions that made money. */
   win_rate: number | null;
-  /** Equal money in every position, open ones marked at today's price. */
+  /** Equal money in every position, open ones marked at today's price, after costs. */
   avg_return_pct: number | null;
+  /** Percentage points ahead of holding VWCE over the same days, on average. */
+  avg_vs_benchmark_pct?: number | null;
   scores: Record<string, AdvisorScoreBucket>;
 }
 

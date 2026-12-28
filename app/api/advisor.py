@@ -19,6 +19,7 @@ from ..services.advisor import (
     ADVISOR,
     CONVICTIONS,
     PAPER_ACTIONS,
+    PAPER_COST_PCT,
     PAPER_STRATEGIES,
     build_paper_portfolios,
     build_scorecard,
@@ -31,6 +32,7 @@ from ..services.advisor import (
     price_from_assets,
 )
 from ..services.backtest import RUNNER as BACKTEST_RUNNER
+from ..services.paper_benchmark import BENCHMARK, get_benchmark
 from ..services.trader_scoring import get_credibility_batch
 from .auth import api_key_dep
 
@@ -328,8 +330,9 @@ async def scorecard():
 @router.get("/paper")
 async def paper_portfolios():
     """The paper strategies the market check trades on the side: each one's
-    rules, positions (open ones marked at the current price) and return, plus
-    its entries' hit rate after 7 and 30 days."""
+    rules, positions (open ones marked at the current price) and return after
+    costs, against holding VWCE over the same days, plus its entries' hit rate
+    after 7 and 30 days."""
     repo = _repo()
     calls = await repo.paper_calls()
     open_symbols = sorted(
@@ -350,11 +353,16 @@ async def paper_portfolios():
                     prices[symbol] = price
         except Exception as exc:
             logger.warning("[advisor] pricing paper positions failed: %r", exc)
-    portfolios = build_paper_portfolios(calls, prices)
+    benchmark = await get_benchmark() if calls else []
+    portfolios = build_paper_portfolios(calls, prices, benchmark=benchmark)
     scores = build_scorecard(await repo.graded_calls(), 0)["strategies"]
     for portfolio in portfolios:
         portfolio["scores"] = scores[portfolio["strategy"]]
-    return {"strategies": portfolios}
+    return {
+        "benchmark": BENCHMARK,
+        "cost_pct": PAPER_COST_PCT,
+        "strategies": portfolios,
+    }
 
 
 @router.get("/backtest")

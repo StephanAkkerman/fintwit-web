@@ -19,6 +19,7 @@ import re
 from datetime import datetime, timezone
 from typing import Iterable
 
+from .paper_benchmark import benchmark_return
 from .trader_scoring import _direction, grade_call
 
 #: What a call can recommend. ``watch`` is a note ("keep an eye on X") and is
@@ -100,6 +101,9 @@ PAPER_STRATEGIES: dict[str, dict] = {
 }
 #: What a paper call can be: a position is opened and closed, never sized.
 PAPER_ACTIONS: tuple[str, ...] = ("buy", "sell", "watch")
+#: Taken off a paper trade when buying and again when selling, in percent: about
+#: a $1 minimum fee on a EUR 450 order plus the spread.
+PAPER_COST_PCT = 0.3
 
 MAX_WATCHLIST = 50
 MAX_FOLLOWED_TRADERS = 50
@@ -353,7 +357,10 @@ def build_scorecard(graded: list[dict], total_calls: int) -> dict:
 
 
 def build_paper_portfolios(
-    calls: list[dict], prices: dict[str, float], today=None
+    calls: list[dict],
+    prices: dict[str, float],
+    today=None,
+    benchmark: list[dict] | None = None,
 ) -> list[dict]:
     """Every paper strategy's positions and how they did.
 
@@ -364,6 +371,12 @@ def build_paper_portfolios(
     strategy's ``max_hold_days`` closes at that horizon's graded price. Open
     positions are marked at ``prices`` and count towards the return, so a
     strategy sitting on losers isn't flattered by its few closed winners.
+
+    Returns are after ``PAPER_COST_PCT`` on both the buy and the sell (an open
+    position is charged for the sale it still has to make). ``benchmark`` is
+    the core ETF's daily closes (``paper_benchmark.get_benchmark``): each
+    position is compared with holding the ETF over the same days, which costs
+    nothing extra because that is where the money would otherwise stay.
     """
     now = today or datetime.now(timezone.utc)
     by_strategy: dict[str, list[dict]] = {key: [] for key in PAPER_STRATEGIES}
@@ -397,6 +410,7 @@ def build_paper_portfolios(
             else:
                 open_by[slot] = position
 
+    kept = (1 - PAPER_COST_PCT / 100) ** 2
     portfolios = []
     for key, spec in PAPER_STRATEGIES.items():
         positions = by_strategy[key]
@@ -413,17 +427,25 @@ def build_paper_portfolios(
             position["status"] = "closed" if closed else "open"
             position["price_now"] = None if closed else price
             position["return_pct"] = (
-                (price - position["entry_price"]) / position["entry_price"] * 100.0
-                if price
-                else None
+                (price / position["entry_price"] * kept - 1) * 100.0 if price else None
             )
             entered = _parse_time(position["entered_at"])
             ended = _parse_time(position["exited_at"]) if closed else now
             position["days_held"] = (
                 max(0, (ended - entered).days) if entered and ended else None
             )
+            position["benchmark_return_pct"] = (
+                benchmark_return(benchmark, entered.isoformat(), ended.isoformat())
+                if benchmark and entered and ended
+                else None
+            )
         priced = [p for p in positions if p["return_pct"] is not None]
         closed = [p for p in priced if p["status"] == "closed"]
+        leads = [
+            p["return_pct"] - p["benchmark_return_pct"]
+            for p in priced
+            if p["benchmark_return_pct"] is not None
+        ]
         portfolios.append(
             {
                 "strategy": key,
@@ -445,6 +467,8 @@ def build_paper_portfolios(
                     if priced
                     else None
                 ),
+                # Percentage points ahead of the core ETF, on average.
+                "avg_vs_benchmark_pct": sum(leads) / len(leads) if leads else None,
             }
         )
     return portfolios

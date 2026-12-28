@@ -17,6 +17,7 @@ from app.services.advisor import (
     normalize_screen_names,
     normalize_watchlist,
 )
+from app.services.paper_benchmark import to_dollars
 
 HEADERS = {"X-API-Key": "test-api-key"}
 
@@ -565,27 +566,66 @@ def test_build_paper_portfolios():
     insider = portfolios["insider_cluster"]
     by_symbol = {p["symbol"]: p for p in insider["positions"]}
     assert by_symbol["AAPL"]["exit_reason"] == "sell"
-    assert by_symbol["AAPL"]["return_pct"] == pytest.approx(20.0)
+    # 0.3% off the buy and the sell.
+    kept = 0.997**2
+    assert by_symbol["AAPL"]["return_pct"] == pytest.approx(120 * kept - 100)
     assert by_symbol["AAPL"]["days_held"] == 4
     # Past the 30-day holding period: closed at the graded price.
     assert by_symbol["MSFT"]["exit_reason"] == "held 30 days"
-    assert by_symbol["MSFT"]["return_pct"] == pytest.approx(-10.0)
+    assert by_symbol["MSFT"]["return_pct"] == pytest.approx(90 * kept - 100)
     assert by_symbol["NVDA"]["status"] == "open"
-    assert by_symbol["NVDA"]["return_pct"] == pytest.approx(10.0)
+    assert by_symbol["NVDA"]["return_pct"] == pytest.approx(110 * kept - 100)
     assert by_symbol["NVDA"]["days_held"] == 3
     assert (insider["open"], insider["closed"]) == (1, 2)
     assert insider["win_rate"] == 0.5
-    assert insider["avg_return_pct"] == pytest.approx(20 / 3)
+    assert insider["avg_return_pct"] == pytest.approx(320 / 3 * kept - 100)
+    # No benchmark history: no comparison, rather than a made-up one.
+    assert insider["avg_vs_benchmark_pct"] is None
     assert [p["symbol"] for p in insider["positions"]] == ["NVDA", "AAPL", "MSFT"]
 
     fear = portfolios["extreme_fear"]
     assert fear["max_hold_days"] is None
-    assert fear["positions"][0]["return_pct"] == pytest.approx(-5.0)
+    assert fear["positions"][0]["return_pct"] == pytest.approx(95 * kept - 100)
     assert fear["win_rate"] is None
     assert portfolios["call_flow"]["avg_return_pct"] is None
 
 
-async def test_api_paper_trades(api, advisor_api_prices):
+def test_paper_portfolios_against_the_core_etf():
+    calls = [
+        _paper(1, "AAPL", "buy", 100.0, 5),
+        _paper(2, "AAPL", "sell", 120.0, 11),  # a Sunday: Friday's close counts
+        _paper(3, "NVDA", "buy", 50.0, 1),  # before the ETF history starts
+    ]
+    etf = [
+        {"t": "2026-10-05", "close": 150.0},
+        {"t": "2026-10-09", "close": 153.0},
+        {"t": "2026-10-12", "close": 170.0},
+    ]
+    today = datetime(2026, 10, 12, 15, tzinfo=timezone.utc)
+    [book] = [
+        p
+        for p in build_paper_portfolios(calls, {"NVDA": 55.0}, today, etf)
+        if p["strategy"] == "insider_cluster"
+    ]
+    by_symbol = {p["symbol"]: p for p in book["positions"]}
+    assert by_symbol["AAPL"]["benchmark_return_pct"] == pytest.approx(2.0)
+    assert by_symbol["NVDA"]["benchmark_return_pct"] is None
+    assert book["avg_vs_benchmark_pct"] == pytest.approx(120 * 0.997**2 - 100 - 2)
+
+
+def test_benchmark_is_converted_to_dollars():
+    etf = [{"t": "2026-10-09", "close": 100.0}, {"t": "2026-10-12", "close": 100.0}]
+    fx = [{"t": "2026-10-08", "close": 1.0}, {"t": "2026-10-12", "close": 1.1}]
+    dollars = to_dollars(etf, fx)
+    assert [p["close"] for p in dollars] == pytest.approx([100.0, 110.0])
+
+
+async def test_api_paper_trades(api, advisor_api_prices, monkeypatch):
+    async def no_benchmark():
+        return []
+
+    monkeypatch.setattr(advisor_api, "get_benchmark", no_benchmark)
+
     async def log(**body):
         return await api.post(
             "/api/advisor/calls",
@@ -624,7 +664,7 @@ async def test_api_paper_trades(api, advisor_api_prices):
     [position] = flow["positions"]
     assert position["status"] == "open"
     assert position["entry_price"] == 123.0
-    assert position["return_pct"] == pytest.approx(10.0)
+    assert position["return_pct"] == pytest.approx(110 * 0.997**2 - 100)
     assert flow["scores"]["7"]["graded"] == 0
 
     assert (await log(action="sell", strategy="call_flow")).status_code == 201

@@ -1162,7 +1162,8 @@ async def journal(
 async def paper_portfolios() -> str:
     """The rule-based strategies you paper-trade next to your advice: each
     one's entry and exit rules, its paper positions (open ones marked at the
-    current price, with days held) and how it has done (return, win rate of
+    current price, with days held) and how it has done (return after costs, points
+    ahead of the owner's core ETF VWCE over the same days, win rate of
     closed positions, hit rate of its entries after 7 and 30 days). Check the
     open positions on every market check (except in a strategy marked
     ``automatic``, which the server trades itself) and log a paper ``sell`` when a

@@ -142,6 +142,9 @@ function PaperPositions({
               <span className={`font-semibold tabular-nums ${pctTone(position.return_pct)}`}>
                 {formatPct(position.return_pct)}
               </span>
+              {position.benchmark_return_pct != null && (
+                <span className="tabular-nums text-zinc-500">VWCE {formatPct(position.benchmark_return_pct)}</span>
+              )}
               <span className="text-zinc-500">
                 {position.status === 'open' ? 'open' : position.exit_reason === 'sell' ? 'sold' : position.exit_reason}
                 {position.days_held != null && `, ${position.days_held}d`}
@@ -169,7 +172,9 @@ function PaperStrategies({
       <h2 className={heading}>Paper strategies</h2>
       <p className="mt-1 text-xs text-zinc-500">
         Rule-based strategies traded on paper, by Claude during each check or by the dashboard itself, with the same money
-        in every position. None of this is advice to you; a strategy earns that once it beats the rest here.
+        in every position. Returns are after costs (0.3% to buy and 0.3% to sell). &ldquo;vs VWCE&rdquo; is how many
+        percentage points the trades are ahead of holding VWCE over the same days. None of this is advice to you; a
+        strategy earns that once it clearly beats VWCE here.
       </p>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[560px] text-left text-sm">
@@ -177,6 +182,7 @@ function PaperStrategies({
             <tr>
               <th className="py-2 pr-3 font-medium">Strategy</th>
               <th className="py-2 pr-3 text-right font-medium">Return</th>
+              <th className="py-2 pr-3 text-right font-medium">vs VWCE</th>
               <th className="py-2 pr-3 text-right font-medium">Won</th>
               <th className="py-2 pr-3 text-right font-medium">Up after 7d</th>
               <th className="py-2 pr-3 text-right font-medium">Up after 30d</th>
@@ -189,6 +195,9 @@ function PaperStrategies({
                 <td className="py-2 pr-3 font-medium">{portfolio.label}</td>
                 <td className={`py-2 pr-3 text-right font-semibold tabular-nums ${pctTone(portfolio.avg_return_pct)}`}>
                   {formatPct(portfolio.avg_return_pct)}
+                </td>
+                <td className={`py-2 pr-3 text-right tabular-nums ${pctTone(portfolio.avg_vs_benchmark_pct ?? null)}`}>
+                  {formatPct(portfolio.avg_vs_benchmark_pct ?? null)}
                 </td>
                 <td className="py-2 pr-3 text-right tabular-nums">
                   {portfolio.closed > 0 ? `${formatRate(portfolio.win_rate)} of ${portfolio.closed}` : '—'}

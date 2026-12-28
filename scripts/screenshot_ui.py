@@ -3844,7 +3844,8 @@ def _paper_position(
         "exit_reason": exit_reason,
         "status": "closed" if closed else "open",
         "price_now": None if closed else now,
-        "return_pct": (now - entry) / entry * 100.0,
+        "return_pct": (now / entry * 0.997**2 - 1) * 100.0,
+        "benchmark_return_pct": round(days * 0.06, 2),
         "days_held": days,
     }
 
@@ -4007,10 +4008,16 @@ def _advisor_paper() -> dict:
                     if positions
                     else None
                 ),
+                "avg_vs_benchmark_pct": (
+                    sum(p["return_pct"] - p["benchmark_return_pct"] for p in positions)
+                    / len(positions)
+                    if positions
+                    else None
+                ),
                 "scores": scores,
             }
         )
-    return {"strategies": strategies}
+    return {"benchmark": "VWCE", "cost_pct": 0.3, "strategies": strategies}
 
 
 def _trader_leaderboard() -> list[dict]:
