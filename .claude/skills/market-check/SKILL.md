@@ -184,7 +184,8 @@ Next to the advice, you paper-trade five rule-based strategies so the owner can
 see which ones work before risking money on them. Call `paper_portfolios`: it
 gives each strategy's entry and exit rules (follow them as written there, they
 are the source of truth), its open positions with the price now and days held,
-and how it has done. Paper trades never count as advice: don't put them in
+and how it has done. Skip a strategy marked `automatic`: the dashboard buys and
+sells it by itself, and refuses trades logged by hand. Paper trades never count as advice: don't put them in
 the calls section of the report and don't let them change what you advise.
 
 **Exits first.** For every open position, check its strategy's exit rule with

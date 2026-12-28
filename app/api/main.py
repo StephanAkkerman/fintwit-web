@@ -48,6 +48,10 @@ from ..runtime.fund_holdings_refresh import (
     DEFAULT_INTERVAL as FUND_HOLDINGS_INTERVAL,
     run_fund_holdings_refresh,
 )
+from ..runtime.earnings_momentum import (
+    DEFAULT_INTERVAL as EARNINGS_MOMENTUM_INTERVAL,
+)
+from ..runtime.earnings_momentum import run_earnings_momentum
 from ..runtime.ibkr_flex_sync import FlexSyncState, run_ibkr_flex_sync
 from ..runtime.ibkr_sync import run_ibkr_sync
 from ..runtime.market_breadth_snapshot import (
@@ -367,6 +371,21 @@ async def lifespan(app: FastAPI):
             "[breakouts] screener worker started (interval=%ds)", breakout_interval
         )
 
+    momentum_interval = int(
+        os.getenv("EARNINGS_MOMENTUM_INTERVAL", EARNINGS_MOMENTUM_INTERVAL)
+    )
+    momentum_task = None
+    if momentum_interval > 0:
+        momentum_task = asyncio.create_task(
+            run_earnings_momentum(
+                ADVISOR_REPO, app.state.http_client, interval=momentum_interval
+            )
+        )
+        logger.info(
+            "[earnings-momentum] paper trader started (interval=%ds)",
+            momentum_interval,
+        )
+
     try:
         logger.info(
             "[startup] application ready in %.2fs",
@@ -407,6 +426,10 @@ async def lifespan(app: FastAPI):
             breakout_task.cancel()
             with suppress(asyncio.CancelledError):
                 await breakout_task
+        if momentum_task is not None:
+            momentum_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await momentum_task
         if reddit_task is not None:
             reddit_task.cancel()
             with suppress(asyncio.CancelledError):

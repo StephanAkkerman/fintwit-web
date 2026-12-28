@@ -168,8 +168,8 @@ function PaperStrategies({
     <section className={card}>
       <h2 className={heading}>Paper strategies</h2>
       <p className="mt-1 text-xs text-zinc-500">
-        Rule-based strategies Claude trades on paper during each check, with the same money in every position. None of
-        this is advice to you; a strategy earns that once it beats the rest here.
+        Rule-based strategies traded on paper, by Claude during each check or by the dashboard itself, with the same money
+        in every position. None of this is advice to you; a strategy earns that once it beats the rest here.
       </p>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[560px] text-left text-sm">

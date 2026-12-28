@@ -3978,6 +3978,13 @@ def _advisor_paper() -> dict:
             [_paper_position(41, "CRDO", 141.2, 149.9, "2026-11-03", 6)],
             {"7": bucket(0, 0, None), "30": bucket(0, 0, None)},
         ),
+        "earnings_momentum": (
+            [
+                _paper_position(44, "XERS", 13.4, 14.9, "2026-11-06", 3),
+                _paper_position(38, "REGN", 931.0, 954.2, "2026-11-02", 7),
+            ],
+            {"7": bucket(1, 1, 2.5), "30": bucket(0, 0, None)},
+        ),
     }
     strategies = []
     for key, spec in PAPER_STRATEGIES.items():

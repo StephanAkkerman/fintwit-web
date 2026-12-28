@@ -141,6 +141,7 @@ has a `flex` block with the last fetch, its error and the statement date.
 | `BREAKOUT_SCREEN_INTERVAL` | `21600` | Seconds between stage-2 breakout screens (`/stocks` widget, MCP `breakouts`). A pass reads a few hundred weekly Yahoo charts; `0` turns the screener off. |
 | `BREAKOUT_CANDIDATES` | `240` | How many names the TradingView pre-filter hands to the Yahoo weekly check per screen (min 20). More finds more breakouts at the cost of more Yahoo requests. |
 | `BREAKOUT_MIN_MARKET_CAP` | `1000000000` | Smallest market cap (USD) the breakout screener considers. |
+| `EARNINGS_MOMENTUM_INTERVAL` | `10800` | Seconds between passes of the "Earnings jump + faster sales" paper strategy (`/advisor`), which only trades while the NYSE is open. Uses `SEC_USER_AGENT` to read quarterly reports; `0` turns it off. |
 
 ## Integrations
 
