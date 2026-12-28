@@ -276,6 +276,32 @@ class MarketBreadthSnapshotRow(Base):
     )
 
 
+class SignaRecordRow(Base):
+    """One item Signa published that its API only serves for the current day.
+
+    Signa keeps a history of its combined score, but its scans (with each
+    agent's reason), options flow and curated flow are only served live. A row
+    per item, kept as Signa sent it, is what lets those signals be backtested
+    later. ``record_key`` identifies the item within its ``kind`` (a flow
+    event's id, or ``session:direction:ticker`` for a scan row), so repeated
+    passes refresh a row rather than duplicate it.
+    """
+
+    __tablename__ = "signa_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String, index=True)
+    record_key: Mapped[str] = mapped_column(String)
+    symbol: Mapped[str] = mapped_column(String, index=True, nullable=True)
+    session_date: Mapped[str] = mapped_column(String, index=True)
+    captured_at: Mapped[DateTime] = mapped_column(DateTime, index=True)
+    payload: Mapped[dict] = mapped_column(JSON().with_variant(SQLITE_JSON, "sqlite"))
+
+    __table_args__ = (
+        UniqueConstraint("kind", "record_key", name="uq_signa_records_kind_key"),
+    )
+
+
 class BreakoutScreenRunRow(Base):
     """One pass of the stage-2 breakout screener (``breakout_screener``)."""
 
