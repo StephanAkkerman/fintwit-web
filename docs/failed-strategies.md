@@ -32,6 +32,8 @@ clearly, after costs, and without trailing it for years. **Nothing tested so far
 | [Tuning "faster sales + new high"](#tuning-faster-sales--new-high) | Dec 2026 | Good settings in old years said nothing about later years |
 | [Adding company guidance to the earnings signal](#adding-guidance-or-insider-buying) | Dec 2026 | Trades with good guidance did worse |
 | [Insider buying](#adding-guidance-or-insider-buying) | Dec 2026 | Too few trades as a filter, about zero on its own |
+| [Ten or more small positions instead of five](#more-smaller-positions) | Dec 2026 | Caught more big winners, but each counted for less: 4 to 12 points a year worse |
+| [No new buys while SPY is in a downtrend](#no-new-buys-while-spy-is-in-a-downtrend) | Dec 2026 | Did not reliably raise returns or reduce the worst fall |
 
 Ideas that are still open are listed under [Not failed, not proven](#not-failed-not-proven).
 
@@ -244,6 +246,55 @@ The rules were fixed before looking at any returns. Points per trade against SPY
 - **Insider buying on its own**, three or more insiders within 30 days, gave +0.4 points on average
   over 1,293 trades and a median of -0.9.
 
+## How the picks are run
+
+Three ways of running the same picks were tested on six sets of US picks, with the rules and pass
+marks fixed first. Keeping idle money in the index passed (see
+[Not failed, not proven](#not-failed-not-proven)); these two failed. Costs were 0.1% per side plus
+order fees on a small account, with idle money in the world index. Each figure is the middle of
+300 runs that each skip a random 30% of signals.
+
+### More, smaller positions
+
+Points per year ahead of the world index, on the earnings signal (`earnings_momentum`):
+
+| Positions | 2011–18 | 2019–22 | 2023–26 | Of the 10 best trades, caught |
+| --- | --- | --- | --- | --- |
+| 5 | +6.8 | +15.2 | +22.9 | 48% |
+| 10 | +2.6 | +9.5 | +13.4 | 60% |
+| 15 | +1.3 | +5.4 | +8.2 | 64% |
+| 20 | +0.7 | +3.3 | +3.8 | 64% |
+
+- This signal is rare, so ten positions leave most of the money idle, and a big winner counts for
+  half as much. Ten also lost to five without any fees.
+- These years had already been used to find the signal, so its lead is flattered. A smaller stake
+  in a flattered signal looks worse than it should.
+- Random stocks in an uptrend showed no real difference between 5 and 10 positions after fees
+  (+0.2 points a year). The worst fall was about 3 points smaller.
+- Faster sales plus a new high did better with ten positions (+2.7 points a year), but still
+  trailed the world index.
+
+### No new buys while SPY is in a downtrend
+
+Rule: skip every buy while SPY's last weekly close is below a falling 30-week average. That was the
+case on 12% of days since 2011. Effect of the rule in points per year, with 5 positions:
+
+| Picks | 2011–18 | 2019–22 | 2023–26 | Whole span |
+| --- | --- | --- | --- | --- |
+| Earnings jump + faster sales | 0.0 | +1.2 | -8.5 | -1.6 |
+| Faster sales + new high | +1.0 | +12.4 | +10.2 | +6.0 |
+| Earnings jump alone | -0.9 | -6.1 | +0.8 | -2.5 |
+| New 52-week high | -0.6 | +2.0 | -3.1 | 0.0 |
+| Random stocks in an uptrend | +0.8 | -0.5 | -4.9 | -0.3 |
+| Followed accounts' picks (from March 2022) | | | +1.1 | +0.8 |
+
+- It had to help the earnings signal and at least four of the six sets, or cut the worst fall by 5
+  points at little cost. It did neither: the worst fall changed by between -4 and +4 points.
+- It is not proven harmful either. Blocked picks from the followed accounts trailed the world index
+  by 7.6 points on average, but that is 51 trades from two downtrends.
+- On 25,050 random uptrend picks, the blocked ones trailed the average stock by 2.1 points over 60
+  days, but the world index by only 0.4.
+
 ## Not failed, not proven
 
 Don't read these as failures, or as recommendations.
@@ -254,6 +305,10 @@ Don't read these as failures, or as recommendations.
 - **The other paper strategies** in `PAPER_STRATEGIES` (`app/services/advisor.py`) are still
   collecting trades. `insider_cluster` is close to the insider test above, which found almost
   nothing, but its rules differ: it also needs the stock above its 200-day average.
+- **Idle pick money in the world index instead of cash** passed its test. With at most two picks and
+  the same trades, it added 4 to 6.5 points a year on the pick money across the six sets. It is not
+  a signal: it earns the index return on money that would otherwise earn nothing, and it falls with
+  the index too. If the money is nearly always in picks, the extra orders can cancel the gain.
 - **Signa's options flow, dark pool, news and AI votes** have no history to test. The Signa
   recorder saves its scans and options flow for a test around March 2027.
 
