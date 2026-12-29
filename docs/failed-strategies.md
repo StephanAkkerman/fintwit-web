@@ -33,6 +33,7 @@ clearly, after costs, and without trailing it for years. **Nothing tested so far
 | [Adding company guidance to the earnings signal](#adding-guidance-or-insider-buying) | Dec 2026 | Trades with good guidance did worse |
 | [Insider buying](#adding-guidance-or-insider-buying) | Dec 2026 | Too few trades as a filter, about zero on its own |
 | [Ten or more small positions instead of five](#more-smaller-positions) | Dec 2026 | Caught more big winners, but each counted for less: 4 to 12 points a year worse |
+| [Quality and price together, on single stocks](#quality-and-price-together-on-single-stocks) | Dec 2026 | 1.4 points a year ahead of the world index but 2.5 behind SPY, and behind the world index since November 2021 |
 | [No new buys while SPY is in a downtrend](#no-new-buys-while-spy-is-in-a-downtrend) | Dec 2026 | Did not reliably raise returns or reduce the worst fall |
 
 Ideas that are still open are listed under [Not failed, not proven](#not-failed-not-proven).
@@ -160,6 +161,47 @@ Points per year ahead of the world index, after assumed costs:
   points, with a worst loss of 49%.
 - ETF dual momentum since 2004 made about 13% a year against 14.5% for holding QQQ. It did
   reduce the 2008 loss from about 50% to 34%.
+
+## Quality and price together, on single stocks
+
+The ETFs above hold hundreds of stocks, so the idea was tested again on 20 stocks picked from company
+filings (often called the "magic formula"). The rule and the pass mark were fixed first.
+
+**Rule.** US companies worth $1B or more, without financials, real estate and utilities. Over the last
+four quarters they must have an operating profit, positive free cash flow, operating cash flow of at
+least net profit, and net debt of at most 3 times operating profit before depreciation. Rank them on
+operating profit / capital employed, and on operating profit and free cash flow / enterprise value.
+Hold the 20 best, review every quarter, and replace a stock once it drops out of the best 60.
+
+**Result.** March 2011 to December 2026, 0.3% per side, figures as known on the filing date:
+
+| Points per year | Full period | 2011–18 | 2019–22 | 2023–26 |
+| --- | --- | --- | --- | --- |
+| Against the world index | +1.4 | +5.3 | +0.5 | -5.5 |
+| Against SPY | -2.5 | +0.6 | -3.2 | -7.9 |
+
+- It needed 3 points a year over the world index and a lead over SPY too, and got neither. It was
+  ahead of the world index in 68% of five-year periods, but ahead of SPY in only 20%.
+- **It has been behind the world index since November 2021**, by up to 37%. The lead's
+  t-statistic is 0.5.
+- The ranking added nothing: random sets of 20 from the companies that met the conditions made the same
+  11.0% a year (middle of 300 runs). An equal share in every large company made 12.1%, before costs.
+- Without its five best stocks the lead over the world index becomes a 1.1-point lag.
+- Other versions, for information only: quality alone +3.6 and 50 stocks +3.5 against the world
+  index, but both slightly behind SPY (-0.3 and -0.4). Price alone was +0.6, and 10 stocks -0.1.
+
+**Missing companies.** About half of the picks in 2011–12, and almost none by 2025, would have been
+companies that have since left the market and have no prices here. Their values were estimated from the
+yearly market value in their own filings. Of the 50 that the rule would have held, 44 were taken over
+and one went bankrupt, after it had been sold. With them included, the lead over the world index
+drops from 1.4 to 0.0 points. Adding a 30% takeover premium and 2% yearly dividends brings it to 1.2.
+The verdict is the same in each case.
+
+**Longer history.** Ken French's US portfolios include delisted companies. The planned group (cheapest
+and most profitable quarter of large companies) holds only about 5 stocks, too few to use. The
+cheaper and more profitable half, about 90 stocks, beat the US market by 3.7 points a year in
+1963–1990 and 4.3 in 1991–2010, then trailed it by 2.3 from 2011 on. The idea worked for decades,
+but has not since then.
 
 ## Momentum stock picks
 
