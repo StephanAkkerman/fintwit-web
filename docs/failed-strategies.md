@@ -36,6 +36,12 @@ clearly, after costs, and without trailing it for years. **Nothing tested so far
 | [Quality and price together, on single stocks](#quality-and-price-together-on-single-stocks) | Dec 2026 | 1.4 points a year ahead of the world index but 2.5 behind SPY, and behind the world index since November 2021 |
 | [Momentum, quality and growth together](#momentum-quality-and-growth-together) | Dec 2026 | 1.2 points a year ahead of the US market since 1973, with 25 years without a new best lead; the 20-stock version was level with SPY |
 | [No new buys while SPY is in a downtrend](#no-new-buys-while-spy-is-in-a-downtrend) | Dec 2026 | Did not reliably raise returns or reduce the worst fall |
+| [Exposure by market volatility](#ideas-from-portfolio-optimization-papers) | Dec 2026 | 0.4 points a year behind the world index since 1990, 1.6 behind since 2013 |
+| [Holding the index with borrowed money](#ideas-from-portfolio-optimization-papers) | Dec 2026 | 0.7 to 1.3 points a year ahead, with falls of 66% to 75% |
+| [Half-yearly country momentum](#ideas-from-portfolio-optimization-papers) | Dec 2026 | Level with the world index since 1996, 2.6 points a year behind since 2013 |
+| [Optimized weights: minimum variance, risk parity, maximum Sharpe](#ideas-from-portfolio-optimization-papers) | Dec 2026 | Behind the US market since 2013, or no lead on real sector funds |
+| [Sizing picks by volatility](#ideas-from-portfolio-optimization-papers) | Dec 2026 | Cost 0.7 points a year and barely softened bad years |
+| [Stocks, bonds and gold with borrowed money](#ideas-from-portfolio-optimization-papers) | Dec 2026 | Best of the group, but once 40% behind over three years and sensitive to one setting |
 
 Ideas that are still open are listed under [Not failed, not proven](#not-failed-not-proven).
 
@@ -386,6 +392,48 @@ case on 12% of days since 2011. Effect of the rule in points per year, with 5 po
 - On 25,050 random uptrend picks, the blocked ones trailed the average stock by 2.1 points over 60
   days, but the world index by only 0.4.
 
+## Ideas from portfolio optimization papers
+
+Six ideas from papers published up to 2026, with the rules and pass marks fixed first. The first four
+rows had to beat the world index by 2 points a year, by 1 both before and after 2013, and trail it in at
+most 20% of three-year periods. Returns are in US dollars after trading costs. Borrowing costs 1.4% a
+year above Treasury bills.
+
+| Points per year against the world index | Full period | Up to 2012 | Since 2013 | Three-year periods behind |
+| --- | --- | --- | --- | --- |
+| Exposure by volatility, 0 to 1.5x (1990–2026) | -0.4 | +0.3 | -1.6 | 45% |
+| World index at 1.25x / 1.55x (1990–2026) | +0.7 / +1.3 | +0.1 / -0.1 | +1.8 / +3.9 | 23% / 24% |
+| Half-yearly country momentum (1996–2026) | -0.1 | +2.0 | -2.6 | 64% |
+| Stocks, bonds and gold at 2x (2006–2025) | +8.8 | +17.0 | +4.4 | 22% |
+
+- **Exposure by volatility** holds more of the index after a calm month and less after a wild one. It cut
+  the worst fall from 57% to 44%. On US data since 1926 it led by 0.6 points, the same as a fixed
+  loan of the same average size.
+- **Half-yearly country momentum**
+  ([Estrada, 2025](https://blog.iese.edu/jestrada/files/2025/10/LMMS.pdf)) buys the better half of the
+  developed countries every June and December. The paper found +2.75 points before costs on indexes
+  since 1970. Real country ETFs did not repeat it, for any start month.
+- **Stocks, bonds and gold**
+  ([Devanathan, Tzikas and Boyd, 2026](https://arxiv.org/pdf/2609.07946)) picks the monthly mix of SPY,
+  AGG and GLD with the best trend at 7% volatility. This is the paper's simpler version, run at 2x.
+  - It trailed the world index by up to 40% over three years, to July 2023.
+  - The 11-day risk window was chosen partly on performance. With 21 to 126 days, the lead since 2013
+    is 0.7 to 2.4 points instead of 4.4.
+  - A fixed 50/30/20 mix at 1.8x led by 4.6 points since 2006, so much of the gain came from gold and
+    bonds. Since 1971 that mix beat US stocks by only 1.0, with 52% of three-year periods behind.
+  - Without borrowing it has trailed by 1.7 points a year since 2013.
+- **Optimized weights** on 48 US industries since 1974 had to beat the US market by 1 point in each of three
+  periods. Equal weights, inverse volatility, minimum variance and risk parity trailed it by 2.1 to 3.8
+  points a year since 2013.
+- **Maximum Sharpe ratio on the last year** did meet that mark (+7.9, +1.6 and +5.1). It is
+  concentrated industry momentum: with 0.3% costs per side the middle period drops to zero. On funds
+  that could be bought since 2000, it made +0.2 points against SPY with 9 sector funds and -1.7 with 24
+  sector and industry funds.
+- **Sizing picks by volatility** gives calmer stocks more money. On random sets of four S&P 500 stocks held for
+  a year, 2006–2026, the worst 5% of years improved by only 1.2 points. The test used today's
+  index members, because the history of changes was unavailable. That favours volatile stocks, so
+  the 0.7-point cost may be overstated.
+
 ## Not failed, not proven
 
 Don't read these as failures, or as recommendations.
@@ -415,6 +463,8 @@ Don't read these as failures, or as recommendations.
    accounts and sell rules.
 7. **Missing data flatters results.** Prices for delisted companies are incomplete, mostly before
    2024 in the all-US data, so old results look better than they were.
+8. **Retest an index result on funds that can be bought.** Country momentum and maximum-Sharpe
+   industries both lost their lead there.
 
 ## Adding an entry
 
