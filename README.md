@@ -399,6 +399,7 @@ cd frontend && npm run dev
 - [Migration Status](docs/migration-status.md)
 - [API and Frontend Coverage Matrix](docs/api-frontend-coverage.md)
 - [Frontend Integration Map](docs/frontend-integration-map.md)
+- [Strategies That Did Not Work](docs/failed-strategies.md)
 - [Cloudflare Terraform Notes](infra/README.md)
 
 ## Contributing 🛠
