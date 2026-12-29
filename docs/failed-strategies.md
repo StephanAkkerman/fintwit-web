@@ -34,6 +34,7 @@ clearly, after costs, and without trailing it for years. **Nothing tested so far
 | [Insider buying](#adding-guidance-or-insider-buying) | Dec 2026 | Too few trades as a filter, about zero on its own |
 | [Ten or more small positions instead of five](#more-smaller-positions) | Dec 2026 | Caught more big winners, but each counted for less: 4 to 12 points a year worse |
 | [Quality and price together, on single stocks](#quality-and-price-together-on-single-stocks) | Dec 2026 | 1.4 points a year ahead of the world index but 2.5 behind SPY, and behind the world index since November 2021 |
+| [Momentum, quality and growth together](#momentum-quality-and-growth-together) | Dec 2026 | 1.2 points a year ahead of the US market since 1973, with 25 years without a new best lead; the 20-stock version was level with SPY |
 | [No new buys while SPY is in a downtrend](#no-new-buys-while-spy-is-in-a-downtrend) | Dec 2026 | Did not reliably raise returns or reduce the worst fall |
 
 Ideas that are still open are listed under [Not failed, not proven](#not-failed-not-proven).
@@ -202,6 +203,54 @@ and most profitable quarter of large companies) holds only about 5 stocks, too f
 cheaper and more profitable half, about 90 stocks, beat the US market by 3.7 points a year in
 1963–1990 and 4.3 in 1991–2010, then trailed it by 2.3 from 2011 on. The idea worked for decades,
 but has not since then.
+
+## Momentum, quality and growth together
+
+Most tests here used one signal at a time, so these three were combined. The rules and the pass mark
+were fixed first, and both parts had to pass. Costs are 0.3% per side.
+
+**Part 1: 1973 to 2025, delisted companies included.** One third each in the strongest tenth of US
+stocks on 12-month momentum, on cash operating profit / assets, and on sales and earnings growth
+surprises. Stocks are weighted by size. Data:
+[Open Source Asset Pricing](https://www.openassetpricing.com) (Chen and Zimmermann, CC BY 4.0).
+
+| Points per year against the US market | 1973–2025 | 1973–90 | 1991–2010 | 2011–25 |
+| --- | --- | --- | --- | --- |
+| **The mix** | **+1.2** | +1.0 | +1.3 | +1.2 |
+| Momentum | +2.0 | +3.4 | +2.7 | -0.6 |
+| Quality | +1.6 | -1.3 | +2.0 | +4.7 |
+| Growth surprises | -0.9 | +0.2 | -1.8 | -1.0 |
+| Earnings announcement jump (not in the mix) | +2.2 | +2.2 | +4.7 | -1.3 |
+
+- **Failed.** It needed 3 points a year and got 1.2 (t-statistic 1.3). It was ahead in 65% of
+  five-year periods, where two thirds were needed, and once went 25 years without a new best lead.
+  The limit was three.
+- Costs matter but do not decide it: the lead is 2.3 points at 0.1% per side and 2.8 with no costs.
+- The mix is steadier than its parts, but that did not make it a clear winner.
+- Quality has done well since 2011, but it trailed in 1973–90 and went 25 years without a new best
+  lead. It was one of several rows looked at, so this is not a finding to act on.
+- The announcement jump is the idea behind the paper-traded `earnings_momentum`. On its own it has
+  stopped working since 2011, as in [the earlier test](#finding-big-winners-early). The paper
+  strategy also needs faster sales, which this data cannot show.
+
+**Part 2: one ranking of single stocks, March 2013 to December 2026.** US companies worth $1B or more,
+without financials, real estate and utilities, ranked on the sum of the three signals. Hold the best
+20, review monthly, and replace a stock once it drops out of the best 60.
+
+| Points per year | Full period | 2013–18 | 2019–22 | 2023–26 |
+| --- | --- | --- | --- | --- |
+| Against the world index | +4.0 | +2.4 | +0.2 | +10.9 |
+| Against SPY | +0.4 | -1.9 | -3.4 | +8.4 |
+
+- This part met its pass mark on paper, but only just, and it does not hold up. The lead over SPY
+  has a t-statistic of 0.1, and SPY was ahead in 60% of five-year periods.
+- Without its five best stocks it trails SPY by 2.5 points a year.
+- Delisted companies have no prices in this part, which flatters it.
+- The planned start was 2011, but too few companies had complete figures before 2013. A first run
+  started in 2020 because sales were missing for about a quarter of the companies. Those gaps were
+  filled from the sales figures of the earlier growth test, without changing the rule.
+- Variants, for information only: 50 stocks made +3.1 against SPY, a quarterly review +3.2 and 10
+  stocks +2.0. None has a t-statistic above 0.8, so do not pick one from this list.
 
 ## Momentum stock picks
 
