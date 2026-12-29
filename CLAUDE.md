@@ -147,6 +147,11 @@ When building a new feature, follow the 7-step order in `AGENTS.md`:
 7. Frontend UI component
 8. Update migration/API docs in `docs/` to reflect the new implementation and current connection status.
 
+## Strategy Research
+
+Before proposing, testing or tuning a trading strategy or signal, read
+`docs/failed-strategies.md`. When a test fails, add it there.
+
 ## Code Style
 
 - **Python:** Ruff + Black (line length 88), NumPy-style docstrings, isort with Black profile
