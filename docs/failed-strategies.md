@@ -143,6 +143,9 @@ money moved to the world index:
 | Never sell | 12.6% | 10.8% | -51% |
 | World index all along | 9.3% | 11.1% | -16% |
 
+- Rule 8's score in the first table is harsher than it deserves. With each stock's daily returns
+  shuffled, so that no day can be a good one, this method still gave it about -0.6 in most runs. The
+  scores of the run-up exits are not explained that way.
 - Selling after a run-up mostly means selling early, which gives up the rare big winner.
 - Rule 8 costs little on average and softens the worst cases, so it stays.
 - Prices for companies delisted before 2024 are mostly missing. That favours holding longer, so the
@@ -499,9 +502,10 @@ Don't read these as failures, or as recommendations.
    2024 in the all-US data, so old results look better than they were.
 8. **Retest an index result on funds that can be bought.** Country momentum and maximum-Sharpe
    industries both lost their lead there.
-9. **Compare a signal with its random twin.** Move the same signals to random dates on the same stock,
-   and check that made-up signals score zero. Then check the money too: a real edge per trade can
-   still lose to the current rule.
+9. **Compare a signal with its random twin.** Move the same signals to random later dates on the same
+   stock (`app/services/random_twin.py`, shown on /advisor). Earlier dates include the move that set
+   the signal off, which fakes a score. Check it on made-up prices, where every rule should score
+   zero. Then check the money too: a real edge per trade can still lose to the current rule.
 
 ## Adding an entry
 
