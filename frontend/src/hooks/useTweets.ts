@@ -1,10 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Tweet } from '../types'
 
+// X re-sends the like and view counts of every recent post every few seconds, as
+// ~70 events within a second or two. Applying them together redraws once.
+const LIVE_BATCH_MS = 1000
+
+/** Post time in ms; the API's times are UTC even when they carry no offset. */
+const createdAtMs = ({ created_at: at }: Tweet) =>
+  Date.parse(/(z|[+-]\d{2}:\d{2})$/i.test(at ?? '') ? at : `${at}Z`)
+
+/** Refresh known tweets in place and put new ones on top. */
+function applyLive(current: Tweet[], updates: Map<number, Tweet>): Tweet[] {
+  const fresh = new Map(updates)
+  const refreshed = current.map((tweet) => {
+    const update = fresh.get(tweet.id)
+    if (!update) return tweet
+    fresh.delete(tweet.id)
+    return { ...tweet, ...update }
+  })
+  // New counts for a post older than anything loaded aren't news: it is either
+  // on a page still to come or outside the window.
+  const oldest = current.length > 0 ? createdAtMs(current[current.length - 1]) : NaN
+  const added = [...fresh.values()].filter((tweet) => !(createdAtMs(tweet) < oldest))
+  return [...added.reverse(), ...refreshed]
+}
+
 /**
- * Loads initial tweets from /api/posts using a time window (24h by default), supports pagination,
- * and then subscribes to /api/stream via SSE.
- * Dedups by tweet.id and keeps up to `maxItems` in memory.
+ * Loads tweets from /api/posts using a time window (24h by default), showing each page as it
+ * arrives, supports pagination, and subscribes to /api/stream via SSE.
+ * Dedups by tweet.id and keeps up to `maxItems` live tweets in memory.
  */
 export function useTweets(
   apiBase = '',
@@ -21,7 +45,8 @@ export function useTweets(
   const [isLoadingOlder, setIsLoadingOlder] = useState(false)
   const [lastLoadDurationMs, setLastLoadDurationMs] = useState<number | null>(null)
   const [lastLoadedCount, setLastLoadedCount] = useState(0)
-  const ids = useRef<Set<number>>(new Set())
+  // Tweets that arrived live while the first page was still being fetched.
+  const earlyLive = useRef<Map<number, Tweet> | null>(null)
   const loadingOlderRef = useRef(false)
 
   const buildPostsQuery = (beforeId?: number) => {
@@ -61,6 +86,7 @@ export function useTweets(
     let cancelled = false
     setIsInitialLoading(true)
     setLoadError(false)
+    earlyLive.current = new Map()
     ;(async () => {
       const startedAt = globalThis.performance?.now?.() ?? Date.now()
       try {
@@ -72,10 +98,22 @@ export function useTweets(
           const page = await fetchPage(beforeId)
           if (cancelled) return
 
-          for (const tweet of page) {
-            if (isWithinWindow(tweet, cutoffMs)) {
-              loaded.set(tweet.id, tweet)
-            }
+          const fresh = page.filter(
+            (tweet) => isWithinWindow(tweet, cutoffMs) && !loaded.has(tweet.id)
+          )
+          for (const tweet of fresh) loaded.set(tweet.id, tweet)
+
+          // The first page replaces the previous window's tweets, the others
+          // go below it, so the newest tweets never wait for the oldest.
+          const early = earlyLive.current
+          earlyLive.current = null
+          if (early) {
+            setTweets(applyLive(fresh, early))
+          } else if (fresh.length > 0) {
+            setTweets((prev) => {
+              const seen = new Set(prev.map((t) => t.id))
+              return [...prev, ...fresh.filter((t) => !seen.has(t.id))]
+            })
           }
 
           if (!shouldContinuePaging(page, cutoffMs)) {
@@ -88,15 +126,10 @@ export function useTweets(
           }
         }
 
-        const data = Array.from(loaded.values())
-        if (cancelled) return
-
         const endedAt = globalThis.performance?.now?.() ?? Date.now()
-        ids.current = new Set(data.map((t) => t.id))
-        setTweets(data)
-        setLastLoadedCount(data.length)
+        setLastLoadedCount(loaded.size)
         setLastLoadDurationMs(Math.max(0, Math.round(endedAt - startedAt)))
-        setHasMore(sinceHours === null && data.length === pageSize)
+        setHasMore(sinceHours === null && loaded.size === pageSize)
       } catch (e) {
         if (cancelled) return
         console.error('initial load failed', e)
@@ -105,6 +138,7 @@ export function useTweets(
         setHasMore(false)
       } finally {
         if (!cancelled) {
+          earlyLive.current = null
           setIsInitialLoading(false)
         }
       }
@@ -133,7 +167,6 @@ export function useTweets(
         const seen = new Set(prev.map((t) => t.id))
         const fresh = older.filter((t) => !seen.has(t.id))
         const next = [...prev, ...fresh]
-        ids.current = new Set(next.map((t) => t.id))
         return next.slice(0, maxItems)
       })
 
@@ -151,29 +184,41 @@ export function useTweets(
   useEffect(() => {
     const optionsQuery = optionsOnly ? '?options_only=true' : ''
     const es = new EventSource(`${apiBase}/api/stream${optionsQuery}`, { withCredentials: true })
+    let pending = new Map<number, Tweet>()
+    let timer: ReturnType<typeof setTimeout> | null = null
+
+    const flush = () => {
+      const updates = pending
+      pending = new Map()
+      if (updates.size === 0) {
+        timer = null
+        return
+      }
+      timer = setTimeout(flush, LIVE_BATCH_MS)
+      if (earlyLive.current) {
+        for (const [id, tweet] of updates) earlyLive.current.set(id, tweet)
+      }
+      setTweets((prev) => applyLive(prev, updates).slice(0, maxItems))
+    }
+
     es.onmessage = (ev) => {
       try {
         const t: Tweet = JSON.parse(ev.data)
-        setTweets((prev) => {
-          const idx = prev.findIndex((item) => item.id === t.id)
-
-          if (idx === -1) {
-            ids.current.add(t.id)
-            return [t, ...prev].slice(0, maxItems)
-          }
-
-          const next = [...prev]
-          next[idx] = { ...next[idx], ...t }
-          return next
-        })
+        pending.set(t.id, { ...pending.get(t.id), ...t })
       } catch (e) {
         console.error('error parsing event', e)
+        return
       }
+      // The first event shows at once; those right behind it go in one batch.
+      if (timer === null) flush()
     }
     es.onerror = () => {
       // Default EventSource will auto-reconnect; you could also show a small banner.
     }
-    return () => es.close()
+    return () => {
+      es.close()
+      if (timer !== null) clearTimeout(timer)
+    }
   }, [apiBase, maxItems, optionsOnly])
 
   return useMemo(

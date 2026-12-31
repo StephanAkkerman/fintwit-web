@@ -221,6 +221,78 @@ describe('useTweets', () => {
     await waitFor(() => expect(result.current.tweets.length).toBeLessThanOrEqual(3))
   })
 
+  it('shows the first page while older pages are still loading', async () => {
+    let resolveSecond!: (r: Response) => void
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({ ok: true, json: async () => [makeTweet(4), makeTweet(3)] } as Response)
+      .mockReturnValueOnce(new Promise<Response>((r) => (resolveSecond = r)))
+
+    const { result } = renderHook(() => useTweets('', 2000, 2, false, 24))
+
+    await waitFor(() => expect(result.current.tweets.map((t) => t.id)).toEqual([4, 3]))
+    expect(result.current.isInitialLoading).toBe(true)
+
+    resolveSecond({ ok: true, json: async () => [makeTweet(2)] } as Response)
+    await waitFor(() => expect(result.current.tweets.map((t) => t.id)).toEqual([4, 3, 2]))
+    expect(result.current.isInitialLoading).toBe(false)
+  })
+
+  it('keeps a tweet that arrives live before the first page', async () => {
+    let resolve!: (r: Response) => void
+    vi.mocked(fetch).mockReturnValueOnce(new Promise<Response>((r) => (resolve = r)))
+    const { result } = renderHook(() => useTweets(''))
+
+    act(() => MockEventSource.instances[0].emit(makeTweet(9)))
+    const earlier = new Date(Date.now() - 60_000).toISOString()
+    resolve({
+      ok: true,
+      json: async () => [{ ...makeTweet(8), created_at: earlier }],
+    } as Response)
+
+    await waitFor(() => expect(result.current.tweets.map((t) => t.id)).toEqual([9, 8]))
+  })
+
+  it('applies a burst of live updates in one go and leaves other tweets untouched', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => [makeTweet(3), makeTweet(2), makeTweet(1)],
+    } as Response)
+    let renders = 0
+    const { result } = renderHook(() => {
+      renders += 1
+      return useTweets('')
+    })
+    await waitFor(() => expect(result.current.tweets).toHaveLength(3))
+
+    vi.useFakeTimers()
+    try {
+      const untouched = result.current.tweets[2]
+      const before = renders
+      const [es] = MockEventSource.instances
+      for (let i = 1; i <= 20; i += 1) {
+        act(() => es.emit({ ...makeTweet(i % 2 ? 3 : 2), likes: i }))
+      }
+      act(() => vi.advanceTimersByTime(1000))
+
+      expect(renders - before).toBeLessThanOrEqual(2)
+      expect(result.current.tweets.map((t) => t.likes)).toEqual([19, 20, 0])
+      expect(result.current.tweets[2]).toBe(untouched)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores new counts for a post older than the loaded window', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => [makeTweet(5)] } as Response)
+    const { result } = renderHook(() => useTweets(''))
+    await waitFor(() => expect(result.current.tweets).toHaveLength(1))
+
+    const old = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString()
+    act(() => MockEventSource.instances[0].emit({ ...makeTweet(1), created_at: old }))
+
+    expect(result.current.tweets.map((t) => t.id)).toEqual([5])
+  })
+
   it('closes the EventSource on unmount', async () => {
     vi.mocked(fetch).mockResolvedValueOnce({
       ok: true,

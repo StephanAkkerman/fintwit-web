@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   Banknote,
@@ -63,18 +63,16 @@ import StockMarketHoursBanner from './components/StockMarketHoursBanner'
 import SystemStatusPanel from './components/SystemStatusPanel'
 import StocktwitsWidget from './components/StocktwitsWidget'
 import TickerDetailModal from './components/TickerDetailModal'
+import Timeline from './components/Timeline'
 import TraderLeaderboardWidget from './components/TraderLeaderboardWidget'
 import TreemapWidget from './components/TreemapWidget'
 import TrendingCryptoWidget from './components/TrendingCryptoWidget'
-import TweetCard from './components/TweetCard'
 import { isOptionsTimelineTweet } from './utils/optionContracts'
 import XStreamNotice from './components/XStreamNotice'
 import WorldIndicesWidget from './components/WorldIndicesWidget'
 import { useIbkr } from './hooks/useIbkr'
 import { useIntegrationsStatus } from './hooks/useIntegrationsStatus'
 import { useTweets } from './hooks/useTweets'
-import { useMentionFrequency } from './hooks/useMentionFrequency'
-import { useTraderCredibility } from './hooks/useTraderCredibility'
 import { usePortfolioTickers } from './hooks/usePortfolioTickers'
 import { useXStatus } from './hooks/useXStatus'
 import { useBackendStatus } from './hooks/useBackendStatus'
@@ -428,15 +426,14 @@ export default function App() {
     return scoped
   }, [scopedTweets, tickerFilter, route, chartSortMode])
 
-  const mentionLookup = useMentionFrequency(displayedTweets)
   const portfolioLookup = usePortfolioTickers()
-  const traderLookup = useTraderCredibility(displayedTweets)
 
-  const onTickerSelect = (ticker: string) => {
+  // Stable, so the timeline's cards aren't redrawn whenever App renders.
+  const onTickerSelect = useCallback((ticker: string) => {
     setTickerInput(ticker)
     setTickerFilter((current) => (current === ticker ? null : ticker))
     setDetailTicker(ticker)
-  }
+  }, [])
 
   const applyTypedTickerFilter = () => {
     const ticker = normalizeTickerInput(tickerInput)
@@ -445,12 +442,12 @@ export default function App() {
     setTickerFilter(ticker)
   }
 
-  const onUserSelect = (user: string) => {
+  const onUserSelect = useCallback((user: string) => {
     const normalized = normalizeUserInput(user)
     if (!normalized) return
     setUserInput(normalized)
     setUserFilter((current) => (current === normalized ? null : normalized))
-  }
+  }, [])
 
   const applyTypedUserFilter = () => {
     const user = normalizeUserInput(userInput)
@@ -1039,33 +1036,27 @@ export default function App() {
             {route !== 'signa' && route !== 'reddit' && route !== 'traders' && route !== 'movers' && route !== 'news' && route !== 'advisor' && route !== 'status' && (
               <>
                 <XStreamNotice status={xStatus} />
-                {displayedTweets.map((t) => (
-                  // Per card: tweet payloads vary with upstream, and one
-                  // malformed post should cost its own card, not the timeline.
-                  <ErrorBoundary key={t.id} label="This tweet" compact>
-                    <TweetCard
-                      t={t}
-                      onTickerSelect={onTickerSelect}
-                      onUserSelect={onUserSelect}
-                      mentionLookup={mentionLookup}
-                      portfolioLookup={portfolioLookup}
-                      traderLookup={traderLookup}
-                      optionsMode={route === 'options'}
-                    />
-                  </ErrorBoundary>
-                ))}
-                {hasMore && !isInitialLoading && (
-                  <div className="flex justify-center py-2">
-                    <button
-                      type="button"
-                      onClick={() => void loadOlder()}
-                      disabled={isLoadingOlder}
-                      className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-                    >
-                      {isLoadingOlder ? 'Loading older tweets...' : 'Load older tweets'}
-                    </button>
-                  </div>
-                )}
+                <Timeline
+                  tweets={displayedTweets}
+                  resetKey={[route, lookbackHours, tickerFilter, userFilter, subscriberOnlyFilter, chartSortMode].join('|')}
+                  onTickerSelect={onTickerSelect}
+                  onUserSelect={onUserSelect}
+                  portfolioLookup={portfolioLookup}
+                  optionsMode={route === 'options'}
+                >
+                  {hasMore && !isInitialLoading && (
+                    <div className="flex justify-center py-2">
+                      <button
+                        type="button"
+                        onClick={() => void loadOlder()}
+                        disabled={isLoadingOlder}
+                        className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      >
+                        {isLoadingOlder ? 'Loading older tweets...' : 'Load older tweets'}
+                      </button>
+                    </div>
+                  )}
+                </Timeline>
                 {displayedTweets.length === 0 && (
                   <TimelineEmptyState
                     loading={isInitialLoading}
