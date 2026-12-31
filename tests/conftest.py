@@ -1,3 +1,4 @@
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -167,3 +168,10 @@ async def signa_record_repo(db_engine):
     """SignaRecordRepo backed by an in-memory database."""
     Session = async_sessionmaker(db_engine, expire_on_commit=False)
     return SignaRecordRepo(Session)
+
+
+@pytest.fixture(autouse=True)
+def _forget_saved_responses():
+    """Saved responses live in the app's middleware; don't leak them across tests."""
+    yield
+    app.middleware_stack = None

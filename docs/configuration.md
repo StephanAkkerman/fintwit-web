@@ -24,6 +24,7 @@ On startup the backend logs one line showing which integrations are active, e.g.
 | `BACKEND_HEALTH_PATH` | `state/backend_health.json` | Heartbeat file that lets a killed backend leave a trace: the next start logs a warning, and the dashboard header counts the unexpected restart. Keep it on a volume that outlives the container. |
 | `BACKEND_HEALTH_INTERVAL` | `60` | Seconds between heartbeats. |
 | `MONITOR_PATH` | `state/monitor.json` | Last success and current error of every background job and data source, shown on `/status`. Saved with each heartbeat; keep it on a volume that outlives the container. |
+| `SAVED_RESPONSE_INTERVAL` | `600` | Seconds between background refreshes of the slow widgets' data, so pages don't wait for it (three times as long when nobody has used the dashboard for an hour). `0` turns the refresh off; responses are then still reused once someone has asked for them. |
 | `XTIMELINE_LAST_ID_PATH` | `state/last_id.txt` | Where the newest seen tweet id is kept between restarts. |
 | `XCLIENT_DEBUG_HTTP` | off | `1` logs every timeline request, with secrets masked. |
 
@@ -32,7 +33,7 @@ On startup the backend logs one line showing which integrations are active, e.g.
 | Variable | Default | Purpose |
 |---|---|---|
 | `API_KEY` | — | When set, `/api` requires an `X-API-Key` header. The frontend's proxy (nginx in Docker, Vite in dev) attaches it, so the dashboard keeps working. |
-| `DB_URL` | `sqlite+aiosqlite:///./data.db` (Docker: `./state/data.db`) | SQLAlchemy URL; a PostgreSQL DSN works too. Docker pins this, so `.env` doesn't override it there. |
+| `DB_URL` | `sqlite+aiosqlite:///./data.db` (Docker: `./state/data.db`) | SQLAlchemy URL; a PostgreSQL DSN works too. SQLite runs with a write-ahead log, so `data.db-wal` and `data.db-shm` belong to the database: stop the app or use `.backup` to copy it. Docker pins this, so `.env` doesn't override it there. |
 | `COMPOSE_PROFILES` | — | Docker only: extra services to start, `ibkr` and/or `tunnel`. |
 
 ## Machine learning
