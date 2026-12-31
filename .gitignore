@@ -189,3 +189,5 @@ cython_debug/
 #.idea/
 fintwit-web.code-workspace
 artifacts/
+*.db-shm
+*.db-wal
