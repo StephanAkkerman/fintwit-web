@@ -196,3 +196,57 @@ async def test_create_all_alone_installs_the_triggers():
 
     assert await _index(eng) == [(1, "AAPL")]
     await eng.dispose()
+
+
+async def _mentions(engine) -> list[tuple]:
+    async with engine.connect() as c:
+        rows = await c.execute(
+            text("SELECT ticker, author, sentiment_score FROM ticker_mentions")
+        )
+        return [tuple(r) for r in rows.all()]
+
+
+async def test_index_mirrors_author_and_sentiment(engine):
+    repo = TweetRepo(async_sessionmaker(engine, expire_on_commit=False))
+    row = {**_payload(1, ["AAPL"]), "user_screen_name": "Trader"}
+    await repo.upsert_many([{**row, "sentiment_score": 0.5}])
+    assert await _mentions(engine) == [("AAPL", "trader", 0.5)]
+
+    await repo.update_fields(1, {"sentiment_score": -0.25})
+    assert await _mentions(engine) == [("AAPL", "trader", -0.25)]
+
+
+async def test_engagement_updates_leave_the_index_alone(engine):
+    repo = TweetRepo(async_sessionmaker(engine, expire_on_commit=False))
+    await repo.upsert_many([_payload(1, ["AAPL"])])
+    async with engine.begin() as c:
+        await c.execute(text("UPDATE ticker_mentions SET author = 'marker'"))
+
+    await repo.update_fields(1, {"likes": 10, "views": 500})
+    assert await _mentions(engine) == [("AAPL", "marker", None)]
+
+
+async def test_index_from_before_author_and_sentiment_is_upgraded():
+    eng = create_async_engine("sqlite+aiosqlite:///:memory:", future=True)
+    old_insert = """
+        CREATE TRIGGER trg_ticker_mentions_insert AFTER INSERT ON tweets BEGIN
+            INSERT OR IGNORE INTO ticker_mentions (tweet_id, ticker, created_at)
+            SELECT NEW.id, j.value, NEW.created_at FROM json_each(NEW.tickers) j;
+        END
+    """
+    async with eng.begin() as c:
+        await c.run_sync(Base.metadata.create_all)
+        for name in ("insert", "update"):
+            await c.execute(text(f"DROP TRIGGER trg_ticker_mentions_{name}"))
+        await c.execute(text("DROP INDEX ix_ticker_mentions_author"))
+        for column in ("author", "sentiment_score"):
+            await c.execute(text(f"ALTER TABLE ticker_mentions DROP COLUMN {column}"))
+        await c.exec_driver_sql(old_insert)
+    repo = TweetRepo(async_sessionmaker(eng, expire_on_commit=False))
+    await repo.upsert_many([{**_payload(1, ["AAPL"]), "sentiment_score": 0.5}])
+
+    await init_db(eng)
+    await repo.upsert_many([{**_payload(2, ["TSLA"]), "sentiment_score": 0.1}])
+
+    assert await _mentions(eng) == [("AAPL", "u", 0.5), ("TSLA", "u", 0.1)]
+    await eng.dispose()

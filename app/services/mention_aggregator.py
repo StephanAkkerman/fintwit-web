@@ -799,7 +799,10 @@ async def get_sector_mentions(
     sub_c = _subscriber_clause(subscriber_only)
 
     sql = text(f"""
-        WITH ticker_sector AS (
+        -- MATERIALIZED: folded into both readers below, SQLite walks the whole
+        -- author index for the per-author grouping, i.e. every tweet ever
+        -- stored, instead of the active window.
+        WITH ticker_sector AS MATERIALIZED (
             SELECT
                 t.user_screen_name AS author,
                 t.sentiment_score AS sentiment_score,
@@ -1049,18 +1052,34 @@ async def get_ticker_timeseries(
           {sub_c}
     """)
 
-    price_sql = text("""
+    # The latest price, and the one nearest to `cutoff` on either side of it.
+    # Each walks only this ticker's mentions, through `ticker_mentions`, and
+    # stops at the first priced one.
+    def _priced(where: str, order: str) -> str:
+        return f"""
+            SELECT * FROM (
+                SELECT tm.created_at AS created_at,
+                       json_extract(ae.value, '$.financials.price') AS price
+                FROM ticker_mentions tm
+                CROSS JOIN tweets t ON t.id = tm.tweet_id
+                CROSS JOIN json_each(t.assets) ae
+                WHERE tm.ticker = :ticker {where}
+                  AND UPPER(json_extract(ae.value, '$.symbol')) = :ticker
+                  AND json_extract(ae.value, '$.financials.price') IS NOT NULL
+                ORDER BY tm.created_at {order} LIMIT 1
+            )
+        """
+
+    price_sql = text(f"""
+        WITH near AS (
+            {_priced("AND tm.created_at >= :cutoff", "ASC")}
+            UNION ALL
+            {_priced("AND tm.created_at < :cutoff", "DESC")}
+        )
         SELECT
-            (SELECT json_extract(ae.value, '$.financials.price')
-             FROM tweets t, json_each(t.assets) ae
-             WHERE UPPER(json_extract(ae.value, '$.symbol')) = :ticker
-               AND json_extract(ae.value, '$.financials.price') IS NOT NULL
-             ORDER BY t.created_at DESC LIMIT 1) AS price_recent,
-            (SELECT json_extract(ae.value, '$.financials.price')
-             FROM tweets t, json_each(t.assets) ae
-             WHERE UPPER(json_extract(ae.value, '$.symbol')) = :ticker
-               AND json_extract(ae.value, '$.financials.price') IS NOT NULL
-             ORDER BY ABS(julianday(t.created_at) - julianday(:cutoff)) LIMIT 1)
+            (SELECT price FROM ({_priced("", "DESC")})) AS price_recent,
+            (SELECT price FROM near
+             ORDER BY ABS(julianday(created_at) - julianday(:cutoff)) LIMIT 1)
                 AS price_at_start
     """)
 
@@ -1387,12 +1406,11 @@ async def get_mention_frequency(
         personal_sql = text(
             f"""
             WITH agg AS (
-                SELECT LOWER(t.user_screen_name) AS author, j.value AS ticker,
+                SELECT t.author AS author, t.ticker AS ticker,
                 {_FREQ_AGG_COLS}
-                FROM tweets t, json_each(t.tickers) j
-                WHERE t.tickers IS NOT NULL AND t.tickers != '[]'
-                  AND LOWER(t.user_screen_name) IN :authors
-                GROUP BY author, j.value
+                FROM ticker_mentions t
+                WHERE t.author IN :authors
+                GROUP BY t.author, t.ticker
             )
             SELECT agg.*,
                    RANK() OVER (PARTITION BY author ORDER BY mentions DESC) AS rnk
@@ -1411,22 +1429,20 @@ async def get_mention_frequency(
     if tickers:
         rank_sql = text(
             """
-            SELECT j.value AS ticker, COUNT(*) AS mentions,
+            SELECT ticker, COUNT(*) AS mentions,
                    RANK() OVER (ORDER BY COUNT(*) DESC) AS rnk
-            FROM tweets t, json_each(t.tickers) j
-            WHERE t.created_at >= :w_start
-              AND t.tickers IS NOT NULL AND t.tickers != '[]'
-            GROUP BY j.value
+            FROM ticker_mentions
+            WHERE created_at >= :w_start
+            GROUP BY ticker
             """
         )
         agg_sql = text(
             f"""
-            SELECT UPPER(j.value) AS ticker,
+            SELECT t.ticker AS ticker,
             {_FREQ_AGG_COLS}
-            FROM tweets t, json_each(t.tickers) j
-            WHERE t.tickers IS NOT NULL AND t.tickers != '[]'
-              AND UPPER(j.value) IN :tickers
-            GROUP BY UPPER(j.value)
+            FROM ticker_mentions t
+            WHERE t.ticker IN :tickers
+            GROUP BY t.ticker
             """
         ).bindparams(bindparam("tickers", expanding=True))
         async with Session() as s:
