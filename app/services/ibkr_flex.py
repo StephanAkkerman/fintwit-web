@@ -44,7 +44,19 @@ _MARKET_CLOSE = time(16, 0)
 
 
 class FlexError(RuntimeError):
-    """The Flex Web Service refused the request or returned no statement."""
+    """The Flex Web Service refused the request or returned no statement.
+
+    ``code`` is IBKR's error code, when it sent one.
+    """
+
+    def __init__(self, message: str, code: str | None = None):
+        super().__init__(message)
+        self.code = code
+
+    @property
+    def refused(self) -> bool:
+        """Whether IBKR rejected the request itself, not just its timing."""
+        return bool(self.code) and self.code not in _RETRY_CODES
 
 
 def flex_credentials() -> tuple[str, str] | None:
@@ -102,7 +114,7 @@ async def fetch_statement(
         reply.raise_for_status()
         status, code, message, root = _response_status(reply.text)
         if status != "Success":
-            raise FlexError(f"SendRequest failed ({code}): {message or status}")
+            raise FlexError(f"SendRequest failed ({code}): {message or status}", code)
         reference = (root.findtext("ReferenceCode") or "").strip()
         url = (root.findtext("Url") or "").strip() or f"{FLEX_BASE_URL}/GetStatement"
         if not reference:
@@ -115,7 +127,9 @@ async def fetch_statement(
                 return reply.text
             status, code, message, _ = _response_status(reply.text)
             if code not in _RETRY_CODES:
-                raise FlexError(f"GetStatement failed ({code}): {message or status}")
+                raise FlexError(
+                    f"GetStatement failed ({code}): {message or status}", code
+                )
             if attempt + 1 < attempts:
                 await asyncio.sleep(poll_delay)
         raise FlexError("Statement was still being generated; try again later")

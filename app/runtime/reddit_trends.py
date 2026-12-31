@@ -19,6 +19,7 @@ from ..services.reddit_trends_service import (
     fetch_trend_report,
     warmup,
 )
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -141,12 +142,14 @@ async def run_reddit_trends(
             if recent:
                 logger.debug("[reddit-trends] recent run exists, skipping this pass")
                 _set_status(state="ok", last_success_at=captured)
+                MONITOR.ok("reddit-trends")
             else:
                 _set_status(state="scraping", last_attempt_at=_now_iso())
                 report = await capture_trends(
                     repo, window_hours=window_hours, limit=limit, top_n=top_n
                 )
                 if report is None:
+                    MONITOR.fail("reddit-trends", "Reddit returned no posts")
                     _set_status(
                         state="empty",
                         last_posts_analyzed=0,
@@ -157,6 +160,7 @@ async def run_reddit_trends(
                         ),
                     )
                 else:
+                    MONITOR.ok("reddit-trends")
                     _set_status(
                         state="ok",
                         last_success_at=_now_iso(),
@@ -181,11 +185,13 @@ async def run_reddit_trends(
                 "[reddit-trends] reddit-stock-analyzer is not installed; "
                 "trend worker stopping"
             )
+            MONITOR.fail("reddit-trends", exc)
             _set_status(state="unavailable", last_error=str(exc), next_attempt_at=None)
             return
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            MONITOR.fail("reddit-trends", exc)
             logger.warning(
                 "[reddit-trends] iteration failed (%r); retrying in %ds",
                 exc,

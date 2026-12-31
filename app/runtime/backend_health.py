@@ -29,6 +29,9 @@ _LOG_EVERY = 15
 _REPORT_WINDOW = timedelta(hours=24)
 _HISTORY_RETENTION = timedelta(days=7)
 _PROC_STATUS = Path("/proc/self/status")
+_PROC_MEMINFO = Path("/proc/meminfo")
+# A crash loop must not grow the file without bound.
+_MAX_HISTORY = 200
 
 
 def read_memory_mb() -> tuple[float | None, float | None]:
@@ -53,8 +56,35 @@ def read_memory_mb() -> tuple[float | None, float | None]:
     return values.get("VmRSS"), values.get("VmHWM")
 
 
+def read_host_memory_mb() -> dict[str, float | None]:
+    """Read the whole machine's memory, which decides when the kernel kills.
+
+    Returns
+    -------
+    dict[str, float | None]
+        ``total_mb``, ``available_mb`` and ``swap_used_mb``; ``None`` where
+        the host has no ``/proc``.
+    """
+    values = {}
+    try:
+        for line in _PROC_MEMINFO.read_text(encoding="utf-8").splitlines():
+            key, _, rest = line.partition(":")
+            if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+                values[key] = int(rest.split()[0]) / 1024
+    except OSError:
+        pass
+    swap = None
+    if "SwapTotal" in values and "SwapFree" in values:
+        swap = values["SwapTotal"] - values["SwapFree"]
+    return {
+        "total_mb": values.get("MemTotal"),
+        "available_mb": values.get("MemAvailable"),
+        "swap_used_mb": swap,
+    }
+
+
 class BackendHealth:
-    """This run's heartbeat, and the unexpected restarts before it.
+    """This run's heartbeat, and the restarts before it.
 
     Parameters
     ----------
@@ -84,14 +114,14 @@ class BackendHealth:
             previous = self._load()
             self._restarts = previous.get("restarts") or []
             run = previous.get("run")
-            if run and not run.get("clean_shutdown"):
+            if run:
                 self._record_restart(run, now)
             cutoff = (now - _HISTORY_RETENTION).isoformat()
             self._restarts = [
                 restart
                 for restart in self._restarts
                 if restart["restarted_at"] >= cutoff
-            ]
+            ][-_MAX_HISTORY:]
 
             rss, peak = read_memory_mb()
             self._run = {
@@ -99,6 +129,7 @@ class BackendHealth:
                 "last_seen": now.isoformat(),
                 "rss_mb": rss,
                 "peak_memory_mb": peak,
+                "host": read_host_memory_mb(),
                 "clean_shutdown": False,
             }
             self._save()
@@ -110,11 +141,13 @@ class BackendHealth:
             self._run["last_seen"] = self._now().isoformat()
             self._run["rss_mb"] = rss
             self._run["peak_memory_mb"] = peak
+            self._run["host"] = read_host_memory_mb()
             self._save()
 
     def stop(self) -> None:
         """Mark this run as having shut down on purpose."""
         with self._lock:
+            self._run["last_seen"] = self._now().isoformat()
             self._run["clean_shutdown"] = True
             self._save()
 
@@ -127,15 +160,15 @@ class BackendHealth:
             ``started_at``, ``unexpected_restarts_24h``,
             ``last_unexpected_restart`` and ``peak_memory_mb``. The peak covers
             this run and every run that died within the window, which is where
-            the figure that explains a kill lives.
+            the figure that explains a kill lives. ``rss_mb`` and ``host`` are
+            this run's latest readings, and ``restarts`` is the week's
+            history, newest first, deliberate restarts included.
         """
         with self._lock:
             cutoff = (self._now() - _REPORT_WINDOW).isoformat()
-            recent = [
-                restart
-                for restart in self._restarts
-                if restart["restarted_at"] >= cutoff
-            ]
+            # Records from before deliberate restarts were kept lack the flag.
+            crashes = [r for r in self._restarts if r.get("unexpected", True)]
+            recent = [r for r in crashes if r["restarted_at"] >= cutoff]
             peaks = [restart.get("peak_memory_mb") for restart in recent]
             peaks.append(self._run.get("peak_memory_mb"))
             known_peaks = [peak for peak in peaks if peak is not None]
@@ -143,9 +176,15 @@ class BackendHealth:
                 "started_at": self._run.get("started_at"),
                 "unexpected_restarts_24h": len(recent),
                 "last_unexpected_restart": (
-                    self._restarts[-1]["last_seen"] if self._restarts else None
+                    crashes[-1]["last_seen"] if crashes else None
                 ),
                 "peak_memory_mb": max(known_peaks) if known_peaks else None,
+                "rss_mb": self._run.get("rss_mb"),
+                "host": self._run.get("host"),
+                "restarts": [
+                    {"unexpected": True, "host": None, **restart}
+                    for restart in reversed(self._restarts)
+                ],
             }
 
     def memory_line(self) -> str:
@@ -157,14 +196,19 @@ class BackendHealth:
             )
 
     def _record_restart(self, run: dict, now: datetime) -> None:
-        """Add the dead ``run`` to the history and say so in the log."""
+        """Add the ended ``run`` to the history; say so in the log if it died."""
+        unexpected = not run.get("clean_shutdown")
         self._restarts.append(
             {
                 "last_seen": run.get("last_seen"),
                 "restarted_at": now.isoformat(),
                 "peak_memory_mb": run.get("peak_memory_mb"),
+                "host": run.get("host"),
+                "unexpected": unexpected,
             }
         )
+        if not unexpected:
+            return
         logger.warning(
             "[health] previous run stopped unexpectedly: last seen %s, peak "
             "memory %s MB. No shutdown was logged, so check for an out-of-memory "
@@ -202,7 +246,9 @@ class BackendHealth:
 
 
 async def run_heartbeat(
-    health: BackendHealth, interval: int = DEFAULT_INTERVAL
+    health: BackendHealth,
+    interval: int = DEFAULT_INTERVAL,
+    also: Callable[[], None] | None = None,
 ) -> None:
     """Refresh ``health`` every ``interval`` seconds.
 
@@ -212,11 +258,15 @@ async def run_heartbeat(
         The heartbeat to refresh.
     interval : int
         Seconds between heartbeats.
+    also : Callable[[], None] | None
+        Something else to save on the same schedule.
     """
     beats = 0
     while True:
         await asyncio.sleep(interval)
         await asyncio.to_thread(health.beat)
+        if also is not None:
+            await asyncio.to_thread(also)
         beats += 1
         if beats % _LOG_EVERY == 0:
             logger.info("[health] memory %s", health.memory_line())

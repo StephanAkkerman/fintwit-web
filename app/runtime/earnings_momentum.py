@@ -25,6 +25,7 @@ from ..services.earnings_momentum import (
 from ..services.market_hours_service import get_stock_market_hours
 from ..services.price_history_service import get_price_series
 from .enricher import AssetEnricher
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -178,18 +179,22 @@ async def run_earnings_momentum(
     while True:
         try:
             if not await _nyse_open():
+                MONITOR.ok("earnings-momentum")
                 await asyncio.sleep(CLOSED_INTERVAL)
                 continue
             result = await trade_once(repo, enricher, screener, client)
             if result is None:
+                MONITOR.fail("earnings-momentum", "The earnings scan failed")
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, _MAX_BACKOFF)
                 continue
+            MONITOR.ok("earnings-momentum")
             backoff = _MIN_BACKOFF
             await asyncio.sleep(interval)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            MONITOR.fail("earnings-momentum", exc)
             logger.error("[earnings-momentum] error: %r, retrying in %ds", exc, backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)

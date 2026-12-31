@@ -52,6 +52,9 @@ from ..runtime.fund_holdings_refresh import (
 from ..runtime.earnings_momentum import (
     DEFAULT_INTERVAL as EARNINGS_MOMENTUM_INTERVAL,
 )
+from ..runtime.earnings_momentum import (
+    CLOSED_INTERVAL as EARNINGS_MOMENTUM_CLOSED_INTERVAL,
+)
 from ..runtime.earnings_momentum import run_earnings_momentum
 from ..runtime.ibkr_flex_sync import FlexSyncState, run_ibkr_flex_sync
 from ..runtime.ibkr_sync import run_ibkr_sync
@@ -87,7 +90,9 @@ from ..config import integration_summary
 from ..runtime.backend_health import DEFAULT_INTERVAL as BACKEND_HEALTH_INTERVAL
 from ..runtime.backend_health import DEFAULT_PATH as BACKEND_HEALTH_PATH
 from ..runtime.backend_health import BackendHealth, run_heartbeat
-from ..runtime.streamer import STREAM_STATUS, run_stream
+from ..runtime.monitor import DEFAULT_PATH as MONITOR_PATH
+from ..runtime.monitor import MONITOR, SourceMonitorMiddleware
+from ..runtime.streamer import STREAM_STATUS, last_progress, run_stream
 from ..runtime.symbols import merge_symbols
 from ..runtime.trader_evaluator import (
     DEFAULT_INTERVAL as TRADER_EVAL_INTERVAL,
@@ -204,10 +209,12 @@ async def lifespan(app: FastAPI):
     )
     backend_health.start()
     app.state.backend_health = backend_health
+    MONITOR.load(os.getenv("MONITOR_PATH", MONITOR_PATH))
     heartbeat_task = asyncio.create_task(
         run_heartbeat(
             backend_health,
             interval=int(os.getenv("BACKEND_HEALTH_INTERVAL", BACKEND_HEALTH_INTERVAL)),
+            also=MONITOR.save,
         )
     )
 
@@ -404,6 +411,67 @@ async def lifespan(app: FastAPI):
             "[signa-recorder] worker started (interval=%ds)", signa_record_interval
         )
 
+    for key, label, worker, every in (
+        (
+            "ibkr-flex",
+            "IBKR Flex statement",
+            flex_task,
+            app.state.ibkr_flex.interval if app.state.ibkr_flex else None,
+        ),
+        (
+            "ibkr-sync",
+            "IBKR Gateway sync",
+            ibkr_task,
+            app.state.ibkr_gateway.sync_interval if ibkr_task else None,
+        ),
+        (
+            "portfolio-snapshot",
+            "Portfolio value history",
+            snapshot_task,
+            snapshot_interval,
+        ),
+        ("trader-eval", "Trader call grading", trader_eval_task, trader_eval_interval),
+        (
+            "advisor-eval",
+            "Advisor call grading",
+            advisor_eval_task,
+            advisor_eval_interval,
+        ),
+        (
+            "reddit-trends",
+            "Reddit trends",
+            reddit_task,
+            reddit_interval if reddit_task else None,
+        ),
+        (
+            "gamma-exposure",
+            "Gamma exposure",
+            gamma_exposure_task,
+            gamma_exposure_interval,
+        ),
+        ("fund-holdings", "Fund holdings", fund_holdings_task, fund_holdings_interval),
+        (
+            "market-breadth",
+            "Market breadth",
+            market_breadth_task,
+            market_breadth_interval,
+        ),
+        ("breakouts", "Breakout screener", breakout_task, breakout_interval),
+        (
+            "earnings-momentum",
+            "Earnings paper trader",
+            momentum_task,
+            max(momentum_interval, EARNINGS_MOMENTUM_CLOSED_INTERVAL),
+        ),
+        (
+            "signa-recorder",
+            "Signa recorder",
+            signa_record_task,
+            signa_record_interval,
+        ),
+    ):
+        MONITOR.track(key, label, worker, every)
+
     try:
         logger.info(
             "[startup] application ready in %.2fs",
@@ -415,6 +483,7 @@ async def lifespan(app: FastAPI):
         # Before anything that can hang: Docker kills a slow shutdown, and that
         # must not read as a crash on the next start.
         backend_health.stop()
+        MONITOR.save()
         logger.info("[shutdown] stopping background workers")
         heartbeat_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -486,6 +555,8 @@ from .advisor import router as advisor_router  # noqa: E402
 from .overview import router as overview_router  # noqa: E402
 from .research import router as research_router  # noqa: E402
 from .traders import router as traders_router  # noqa: E402
+
+app.add_middleware(SourceMonitorMiddleware)
 
 app.include_router(advisor_router)
 app.include_router(overview_router)
@@ -1577,7 +1648,46 @@ async def backend_status(request: Request, _=Depends(api_key_dep)):
     health: BackendHealth | None = getattr(request.app.state, "backend_health", None)
     if health is None:
         raise HTTPException(status_code=503, detail="Heartbeat is not running")
-    return health.snapshot()
+    return {**health.snapshot(), "problems": _problem_count()}
+
+
+def _x_stream_row() -> dict:
+    """The timeline worker, which keeps its own status, as a monitor row."""
+    state = STREAM_STATUS["state"]
+    states = {"disabled": "off", "connecting": "starting", "ok": "ok"}
+    failing = state not in states
+    return {
+        "key": "x-stream",
+        "label": "X timeline",
+        "state": states.get(state, "failing"),
+        "last_attempt": None,
+        "last_success": (
+            last_progress().isoformat() if state in ("ok", "stalled") else None
+        ),
+        "failing_since": None,
+        "failures": int(failing),
+        "last_error": STREAM_STATUS["detail"] if failing else None,
+        "first_error": None,
+        "duration_ms": None,
+    }
+
+
+def _problem_count() -> int:
+    rows = [_x_stream_row(), *MONITOR.jobs(), *MONITOR.sources()]
+    return sum(row["state"] in ("failing", "stale", "stopped") for row in rows)
+
+
+@app.get("/api/system/status")
+async def system_status(_=Depends(api_key_dep)):
+    """Every background job and data source, with its last success and error.
+
+    Sources are only fetched when something asks for them, so theirs is the
+    outcome of the latest request rather than of a check made now.
+    """
+    return {
+        "jobs": [_x_stream_row(), *MONITOR.jobs()],
+        "sources": MONITOR.sources(),
+    }
 
 
 @app.get("/api/ibkr/status")

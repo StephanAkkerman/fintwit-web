@@ -83,7 +83,53 @@ def test_clean_shutdown_is_not_a_restart(tmp_path, clock, memory):
     second = _health(path, clock)
     second.start()
 
-    assert second.snapshot()["unexpected_restarts_24h"] == 0
+    snapshot = second.snapshot()
+    assert snapshot["unexpected_restarts_24h"] == 0
+    assert snapshot["last_unexpected_restart"] is None
+    assert [r["unexpected"] for r in snapshot["restarts"]] == [False]
+
+
+def test_history_from_before_the_flag_counts_as_crashes(tmp_path, clock, memory):
+    path = tmp_path / "health.json"
+    old = {
+        "last_seen": NOW.isoformat(),
+        "restarted_at": NOW.isoformat(),
+        "peak_memory_mb": 6650.0,
+    }
+    path.write_text(json.dumps({"restarts": [old]}))
+    health = _health(path, clock)
+    health.start()
+
+    snapshot = health.snapshot()
+    assert snapshot["unexpected_restarts_24h"] == 1
+    assert snapshot["restarts"] == [{**old, "unexpected": True, "host": None}]
+
+
+def test_crash_keeps_the_last_host_memory_reading(tmp_path, clock, memory, monkeypatch):
+    path = tmp_path / "health.json"
+    low = {"total_mb": 8000.0, "available_mb": 90.0, "swap_used_mb": 200.0}
+    monkeypatch.setattr(backend_health, "read_host_memory_mb", lambda: low)
+    _health(path, clock).start()
+    monkeypatch.setattr(backend_health, "read_host_memory_mb", lambda: None)
+    restarted = _health(path, clock)
+    restarted.start()
+
+    assert restarted.snapshot()["restarts"][0]["host"] == low
+
+
+def test_read_host_memory_parses_meminfo(tmp_path, monkeypatch):
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(
+        "MemTotal: 8388608 kB\nMemFree: 1 kB\nMemAvailable: 1048576 kB\n"
+        "SwapTotal: 204800 kB\nSwapFree: 102400 kB\n"
+    )
+    monkeypatch.setattr(backend_health, "_PROC_MEMINFO", meminfo)
+
+    assert backend_health.read_host_memory_mb() == {
+        "total_mb": 8192.0,
+        "available_mb": 1024.0,
+        "swap_used_mb": 100.0,
+    }
 
 
 def test_beat_after_stop_stays_clean(tmp_path, clock, memory):

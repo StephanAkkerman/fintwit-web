@@ -8,15 +8,32 @@ value and cash, and, when the Gateway has nothing newer, positions.
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from ..infra.repos import IbkrRepo
 from ..services.ibkr import IbkrGateway
-from ..services.ibkr_flex import close_of, fetch_statement, parse_statement
+from ..services.ibkr_flex import (
+    FlexError,
+    close_of,
+    fetch_statement,
+    parse_statement,
+)
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
 _RETRY_AFTER = 900
+# IBKR refused the token or query. Asking again soon cannot fix that, and
+# enough attempts get the token locked out (error 1025).
+_REFUSED_RETRY_AFTER = 3600
+_REFUSED_RETRY_MAX = 24 * 3600
+
+
+def retry_delay(exc: Exception, refusals: int) -> int:
+    """Seconds to wait after ``exc``, the ``refusals``-th refusal in a row."""
+    if isinstance(exc, FlexError) and exc.refused:
+        return min(_REFUSED_RETRY_AFTER * 2 ** (refusals - 1), _REFUSED_RETRY_MAX)
+    return _RETRY_AFTER
 
 
 @dataclass
@@ -27,6 +44,7 @@ class FlexSyncState:
     last_sync: datetime | None = None
     last_error: str | None = None
     statement_date: date | None = None
+    next_attempt: datetime | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -36,6 +54,9 @@ class FlexSyncState:
             "last_error": self.last_error,
             "statement_date": (
                 self.statement_date.isoformat() if self.statement_date else None
+            ),
+            "next_attempt": (
+                self.next_attempt.isoformat() if self.next_attempt else None
             ),
         }
 
@@ -81,7 +102,12 @@ async def run_ibkr_flex_sync(
     state: FlexSyncState,
     gateway: IbkrGateway | None = None,
 ) -> None:
-    """Fetch and store the Flex statement every ``state.interval`` seconds."""
+    """Fetch and store the Flex statement every ``state.interval`` seconds.
+
+    A refused request is retried after an hour, doubling up to a day; any
+    other failure after 15 minutes.
+    """
+    refusals = 0
     while True:
         delay = state.interval
         try:
@@ -90,6 +116,8 @@ async def run_ibkr_flex_sync(
             state.statement_date = counts["statement_date"]
             state.last_sync = datetime.now(timezone.utc)
             state.last_error = None
+            refusals = 0
+            MONITOR.ok("ibkr-flex")
             logger.info(
                 "[ibkr-flex] statement to %s: %d trade(s), %d day(s) of equity, "
                 "%d position(s) written",
@@ -101,13 +129,16 @@ async def run_ibkr_flex_sync(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            MONITOR.fail("ibkr-flex", exc)
             repeated = state.last_error == str(exc)
             state.last_error = str(exc)
+            refusals += isinstance(exc, FlexError) and exc.refused
+            delay = retry_delay(exc, refusals)
             logger.log(
                 logging.DEBUG if repeated else logging.ERROR,
                 "[ibkr-flex] error: %r; retrying in %ds",
                 exc,
-                _RETRY_AFTER,
+                delay,
             )
-            delay = min(_RETRY_AFTER, state.interval)
+        state.next_attempt = datetime.now(timezone.utc) + timedelta(seconds=delay)
         await asyncio.sleep(delay)

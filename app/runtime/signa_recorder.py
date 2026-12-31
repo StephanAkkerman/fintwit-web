@@ -25,6 +25,7 @@ import pandas as pd
 from ..infra.repos import SignaRecordRepo
 from ..services.market_breadth_service import session_date
 from ..services.signa import SignaClient
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -245,6 +246,7 @@ async def run_signa_recorder(
                     ", ".join(f"{kind}={n}" for kind, n in stored.items()),
                 )
                 await repo.prune(keep_days=retention_days)
+            MONITOR.ok("signa-recorder")
             backoff = _MIN_BACKOFF
             await asyncio.sleep(interval)
 
@@ -252,6 +254,7 @@ async def run_signa_recorder(
             raise
 
         except Exception as exc:
+            MONITOR.fail("signa-recorder", exc)
             logger.error("[signa-recorder] error: %r — retrying in %ds", exc, backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)

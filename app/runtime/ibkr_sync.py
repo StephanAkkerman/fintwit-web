@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from ..infra.repos import IbkrRepo
 from ..services.ibkr import IbkrGateway
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,7 @@ async def run_ibkr_sync(
             if reported_error is not None:
                 logger.info("[ibkr-sync] recovered after: %s", reported_error)
                 reported_error = None
+            MONITOR.ok("ibkr-sync")
             backoff = _MIN_BACKOFF
 
             logger.info(
@@ -72,6 +74,7 @@ async def run_ibkr_sync(
             raise
 
         except Exception as exc:
+            MONITOR.fail("ibkr-sync", exc)
             gateway.last_error = str(exc)
             # The gateway can stay logged out for days; report each distinct
             # error once instead of every retry.

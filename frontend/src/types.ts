@@ -1732,6 +1732,48 @@ export interface BackendStatus {
   unexpected_restarts_24h: number;
   last_unexpected_restart: string | null;
   peak_memory_mb: number | null;
+  rss_mb?: number | null;
+  host?: HostMemory | null;
+  /** The last 7 days, newest first. */
+  restarts?: BackendRestart[];
+  /** Jobs and sources that are failing, overdue or stopped. */
+  problems?: number;
+}
+
+export interface HostMemory {
+  total_mb: number | null;
+  available_mb: number | null;
+  swap_used_mb: number | null;
+}
+
+export interface BackendRestart {
+  last_seen: string | null;
+  restarted_at: string;
+  peak_memory_mb: number | null;
+  /** The machine's memory at the last heartbeat before it stopped. */
+  host: HostMemory | null;
+  /** False for a deliberate stop, such as an update. */
+  unexpected: boolean;
+}
+
+export type MonitorState = 'ok' | 'failing' | 'stale' | 'stopped' | 'starting' | 'unknown' | 'off';
+
+export interface MonitorRow {
+  key: string;
+  label: string;
+  state: MonitorState;
+  last_attempt: string | null;
+  last_success: string | null;
+  failing_since: string | null;
+  failures: number;
+  last_error: string | null;
+  first_error: string | null;
+  duration_ms: number | null;
+}
+
+export interface SystemStatus {
+  jobs: MonitorRow[];
+  sources: MonitorRow[];
 }
 
 export type XStreamStatus = {

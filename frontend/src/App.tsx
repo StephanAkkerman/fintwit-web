@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  Activity,
   Banknote,
   Bitcoin,
   Bot,
@@ -59,6 +60,7 @@ import { SectorMentionsWidget } from './components/SectorMentionsWidget'
 import StockFearGreedWidget from './components/StockFearGreedWidget'
 import StockHaltsWidget from './components/StockHaltsWidget'
 import StockMarketHoursBanner from './components/StockMarketHoursBanner'
+import SystemStatusPanel from './components/SystemStatusPanel'
 import StocktwitsWidget from './components/StocktwitsWidget'
 import TickerDetailModal from './components/TickerDetailModal'
 import TraderLeaderboardWidget from './components/TraderLeaderboardWidget'
@@ -94,6 +96,7 @@ type RouteKey =
   | 'traders'
   | 'portfolio'
   | 'advisor'
+  | 'status'
   | 'admin'
 type ChartSortMode = 'latest' | 'charts-first' | 'charts-only'
 type LookbackWindow = 24 | 48 | 168
@@ -117,6 +120,7 @@ const SECTIONS: Array<{ key: RouteKey; label: string; path: string; subtitle: st
   { key: 'traders', label: 'Traders', path: '/traders', subtitle: 'Credibility leaderboard: whose calls actually work out', icon: Trophy },
   { key: 'portfolio', label: 'Portfolio', path: '/portfolio', subtitle: 'Value over time, asset context and PnL', icon: Wallet },
   { key: 'advisor', label: 'Advisor', path: '/advisor', subtitle: "Claude's market check: your rules, its calls and how they did", icon: Bot },
+  { key: 'status', label: 'Status', path: '/status', subtitle: 'Background jobs, data sources and restarts', icon: Activity },
   { key: 'admin', label: 'Admin', path: '/admin', subtitle: 'Access allowlist', icon: ShieldCheck },
 ]
 
@@ -132,6 +136,7 @@ function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith('/traders')) return 'traders'
   if (pathname.startsWith('/portfolio')) return 'portfolio'
   if (pathname.startsWith('/advisor')) return 'advisor'
+  if (pathname.startsWith('/status')) return 'status'
   if (pathname.startsWith('/admin')) return 'admin'
   return 'home'
 }
@@ -148,6 +153,7 @@ function pathFromRoute(route: RouteKey): string {
   if (route === 'traders') return '/traders'
   if (route === 'portfolio') return '/portfolio'
   if (route === 'advisor') return '/advisor'
+  if (route === 'status') return '/status'
   if (route === 'admin') return '/admin'
   return '/'
 }
@@ -585,6 +591,10 @@ export default function App() {
               <p className="mt-4 px-2 text-xs text-zinc-500">
                 Claude checks the market on a schedule, logs each suggestion here and is graded on it. You decide and trade.
               </p>
+            ) : route === 'status' ? (
+              <p className="mt-4 px-2 text-xs text-zinc-500">
+                What the backend is running, and which data sources have stopped working.
+              </p>
             ) : route === 'portfolio' ? (
               <p className="mt-4 px-2 text-xs text-zinc-500">
                 {portfolioSymbols.size > 0
@@ -761,10 +771,10 @@ export default function App() {
                 <h1 className="text-2xl font-bold">fintwit-web</h1>
               </div>
               <p className="text-sm text-zinc-500">{activeSection.subtitle}</p>
-              <BackendStatusLine status={backendStatus} />
+              <BackendStatusLine status={backendStatus} onOpenStatus={() => navigateTo('status')} />
             </header>
 
-            {route !== 'admin' && route !== 'advisor' && route !== 'signa' && route !== 'reddit' && route !== 'home' && route !== 'traders' && route !== 'movers' && route !== 'news' && route !== 'portfolio' && (
+            {route !== 'admin' && route !== 'status' && route !== 'advisor' && route !== 'signa' && route !== 'reddit' && route !== 'home' && route !== 'traders' && route !== 'movers' && route !== 'news' && route !== 'portfolio' && (
               <>
                 <ErrorBoundary label="Mention heat">
                   <MentionHeatmap
@@ -1014,13 +1024,19 @@ export default function App() {
               </ErrorBoundary>
             )}
 
+            {route === 'status' && (
+              <ErrorBoundary label="Status">
+                <SystemStatusPanel backend={backendStatus} />
+              </ErrorBoundary>
+            )}
+
             {route === 'admin' && (
               <ErrorBoundary label="Access allowlist">
                 <AccessAllowlistPanel />
               </ErrorBoundary>
             )}
 
-            {route !== 'signa' && route !== 'reddit' && route !== 'traders' && route !== 'movers' && route !== 'news' && route !== 'advisor' && (
+            {route !== 'signa' && route !== 'reddit' && route !== 'traders' && route !== 'movers' && route !== 'news' && route !== 'advisor' && route !== 'status' && (
               <>
                 <XStreamNotice status={xStatus} />
                 {displayedTweets.map((t) => (

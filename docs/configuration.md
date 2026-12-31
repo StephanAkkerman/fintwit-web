@@ -23,6 +23,7 @@ On startup the backend logs one line showing which integrations are active, e.g.
 | `X_STREAM_STALL_AFTER` | `300` | Seconds without a timeline poll or finished post before `/api/x/status` reports `stalled` (its `detail` names the stuck step) and the timeline shows a notice. |
 | `BACKEND_HEALTH_PATH` | `state/backend_health.json` | Heartbeat file that lets a killed backend leave a trace: the next start logs a warning, and the dashboard header counts the unexpected restart. Keep it on a volume that outlives the container. |
 | `BACKEND_HEALTH_INTERVAL` | `60` | Seconds between heartbeats. |
+| `MONITOR_PATH` | `state/monitor.json` | Last success and current error of every background job and data source, shown on `/status`. Saved with each heartbeat; keep it on a volume that outlives the container. |
 | `XTIMELINE_LAST_ID_PATH` | `state/last_id.txt` | Where the newest seen tweet id is kept between restarts. |
 | `XCLIENT_DEBUG_HTTP` | off | `1` logs every timeline request, with secrets masked. |
 
