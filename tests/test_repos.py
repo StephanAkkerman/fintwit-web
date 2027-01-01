@@ -526,3 +526,34 @@ async def test_upsert_many_persists_edited_at(tweet_repo):
     row = await tweet_repo.by_id(SAMPLE_TWEETS[0]["id"])
 
     assert row["edited_at"] == "2026-10-10T12:30:00+00:00"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("options_only", [False, True])
+async def test_window_pages_never_read_older_tweets(options_only):
+    """The last page of a window used to walk every tweet ever stored."""
+    from sqlalchemy import event
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.infra.db import create_engine, init_db
+    from app.infra.repos import TweetRepo
+
+    engine = create_engine("sqlite+aiosqlite:///:memory:")
+    await init_db(engine)
+    queries = []
+
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def record(_conn, _cursor, statement, parameters, *_):
+        queries.append((statement, parameters))
+
+    repo = TweetRepo(async_sessionmaker(engine, expire_on_commit=False))
+    await repo.latest(200, before_id=5000, options_only=options_only, since_hours=24)
+
+    statement, parameters = queries[-1]
+    async with engine.connect() as c:
+        plan = await c.exec_driver_sql(f"EXPLAIN QUERY PLAN {statement}", parameters)
+        steps = [row[3] for row in plan]
+    await engine.dispose()
+
+    assert any("ix_tweets_created_at (created_at>?)" in step for step in steps)
+    assert not any("SCAN tweets" in s or "rowid<?" in s for s in steps)

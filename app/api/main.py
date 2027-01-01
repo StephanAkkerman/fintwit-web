@@ -92,6 +92,11 @@ from ..runtime.backend_health import DEFAULT_PATH as BACKEND_HEALTH_PATH
 from ..runtime.backend_health import BackendHealth, run_heartbeat
 from ..runtime.monitor import DEFAULT_PATH as MONITOR_PATH
 from ..runtime.monitor import MONITOR, SourceMonitorMiddleware
+from ..runtime.saved_responses import DEFAULT_INTERVAL as SAVED_RESPONSE_INTERVAL
+from ..runtime.saved_responses import (
+    SavedResponsesMiddleware,
+    run_saved_response_refresh,
+)
 from ..runtime.streamer import STREAM_STATUS, last_progress, run_stream
 from ..runtime.symbols import merge_symbols
 from ..runtime.trader_evaluator import (
@@ -411,6 +416,19 @@ async def lifespan(app: FastAPI):
             "[signa-recorder] worker started (interval=%ds)", signa_record_interval
         )
 
+    saved_response_interval = int(
+        os.getenv("SAVED_RESPONSE_INTERVAL", SAVED_RESPONSE_INTERVAL)
+    )
+    saved_response_task = None
+    if saved_response_interval > 0:
+        saved_response_task = asyncio.create_task(
+            run_saved_response_refresh(app, interval=saved_response_interval)
+        )
+        logger.info(
+            "[saved-responses] refresh worker started (interval=%ds)",
+            saved_response_interval,
+        )
+
     for key, label, worker, every in (
         (
             "ibkr-flex",
@@ -469,6 +487,12 @@ async def lifespan(app: FastAPI):
             signa_record_task,
             signa_record_interval,
         ),
+        (
+            "saved-responses",
+            "Slow widgets refresh",
+            saved_response_task,
+            saved_response_interval,
+        ),
     ):
         MONITOR.track(key, label, worker, every)
 
@@ -521,6 +545,10 @@ async def lifespan(app: FastAPI):
             signa_record_task.cancel()
             with suppress(asyncio.CancelledError):
                 await signa_record_task
+        if saved_response_task is not None:
+            saved_response_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await saved_response_task
         if reddit_task is not None:
             reddit_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -557,6 +585,9 @@ from .research import router as research_router  # noqa: E402
 from .traders import router as traders_router  # noqa: E402
 
 app.add_middleware(SourceMonitorMiddleware)
+# Last, so it is outermost: the monitor then only sees requests that really
+# fetched something, not the ones answered from a saved response.
+app.add_middleware(SavedResponsesMiddleware)
 
 app.include_router(advisor_router)
 app.include_router(overview_router)

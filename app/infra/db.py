@@ -140,11 +140,12 @@ class TickerMentionRow(Base):
     measured on a 480k-tweet table, the hidden-gems history scan went from
     610ms to 1.3ms, and stopped growing as history accumulates.
 
-    ``created_at`` is denormalised from ``tweets`` so the index alone can
-    answer time-ranged questions; anything else a query needs is reached by
-    joining back to ``tweets`` on ``tweet_id``, which is that table's primary
-    key. Keeping the row this narrow is deliberate — it stays cheap to
-    maintain and there is only one copy of the author/sentiment/asset fields.
+    ``created_at``, ``author`` (lowercased handle) and ``sentiment_score`` are
+    denormalised from ``tweets`` so who-mentioned-what-when is answered here
+    alone. The tweet cards' mention badges aggregate the whole history on
+    every page load, and doing that on ``tweets`` reads all of it (~3 KB a
+    row) from the Pi's SD card. Anything else a query needs is reached by
+    joining back to ``tweets`` on ``tweet_id``, that table's primary key.
     """
 
     __tablename__ = "ticker_mentions"
@@ -152,11 +153,21 @@ class TickerMentionRow(Base):
     tweet_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ticker: Mapped[str] = mapped_column(String, primary_key=True)
     created_at: Mapped[DateTime] = mapped_column(DateTime, nullable=True)
+    author: Mapped[str] = mapped_column(String, nullable=True)
+    sentiment_score: Mapped[float] = mapped_column(Float, nullable=True)
 
     __table_args__ = (
         # Serves the per-ticker history seeks: `WHERE ticker = ? AND
         # created_at < ?`, plus the MIN/MAX over that range.
         Index("ix_ticker_mentions_ticker_created", "ticker", "created_at"),
+        # Serves one author's history per ticker without touching the table.
+        Index(
+            "ix_ticker_mentions_author",
+            "author",
+            "ticker",
+            "created_at",
+            "sentiment_score",
+        ),
     )
 
 
@@ -467,7 +478,25 @@ class TraderCallResultRow(Base):
 
 
 def create_engine(url: str = "sqlite+aiosqlite:///./data.db") -> AsyncEngine:
-    return create_async_engine(url, future=True)
+    engine = create_async_engine(url, future=True)
+    if engine.dialect.name == "sqlite":
+        event.listen(engine.sync_engine, "connect", _set_sqlite_pragmas)
+    return engine
+
+
+def _set_sqlite_pragmas(dbapi_connection, _record) -> None:
+    """Let pages read while the stream writes.
+
+    In SQLite's default journal mode every write locks out all readers and
+    waits for the disk several times; the X stream alone writes dozens of
+    times every few seconds. A write-ahead log lifts both. The wait covers two
+    writers meeting, which otherwise fails with "database is locked".
+    """
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA busy_timeout = 15000")
+    cursor.execute("PRAGMA journal_mode = WAL")
+    cursor.execute("PRAGMA synchronous = NORMAL")
+    cursor.close()
 
 
 def _add_missing_columns(sync_conn) -> None:
@@ -703,20 +732,29 @@ _TICKER_MENTION_TRIGGERS: tuple[str, ...] = (
     CREATE TRIGGER IF NOT EXISTS trg_ticker_mentions_insert
     AFTER INSERT ON tweets
     BEGIN
-        INSERT OR IGNORE INTO ticker_mentions (tweet_id, ticker, created_at)
-            SELECT NEW.id, j.value, NEW.created_at FROM json_each(NEW.tickers) j;
+        INSERT OR IGNORE INTO ticker_mentions
+            (tweet_id, ticker, created_at, author, sentiment_score)
+            SELECT NEW.id, j.value, NEW.created_at,
+                   LOWER(NEW.user_screen_name), NEW.sentiment_score
+            FROM json_each(NEW.tickers) j;
     END
     """,
     # Re-ingestion or a reclassification can revise a tweet's tickers, so the
     # update trigger replaces rather than merges: stale rows would otherwise
-    # keep a ticker looking mentioned after it was removed.
+    # keep a ticker looking mentioned after it was removed. Limited to the
+    # mirrored columns: X re-sends like and view counts for ~70 posts every few
+    # seconds, and those updates must not rewrite the index.
     """
     CREATE TRIGGER IF NOT EXISTS trg_ticker_mentions_update
-    AFTER UPDATE ON tweets
+    AFTER UPDATE OF tickers, created_at, user_screen_name, sentiment_score
+    ON tweets
     BEGIN
         DELETE FROM ticker_mentions WHERE tweet_id = NEW.id;
-        INSERT OR IGNORE INTO ticker_mentions (tweet_id, ticker, created_at)
-            SELECT NEW.id, j.value, NEW.created_at FROM json_each(NEW.tickers) j;
+        INSERT OR IGNORE INTO ticker_mentions
+            (tweet_id, ticker, created_at, author, sentiment_score)
+            SELECT NEW.id, j.value, NEW.created_at,
+                   LOWER(NEW.user_screen_name), NEW.sentiment_score
+            FROM json_each(NEW.tickers) j;
     END
     """,
     """
@@ -742,6 +780,39 @@ for _trigger_ddl in _TICKER_MENTION_TRIGGERS:
     )
 
 
+def _upgrade_ticker_mentions(sync_conn) -> None:
+    """Bring an index from before ``author``/``sentiment_score`` up to date.
+
+    ``_add_missing_columns`` has added the columns by now, but the old
+    triggers would leave them empty, ``create_all`` doesn't index existing
+    tables, and rows already there need filling once. That one pass reads
+    every tweet with a ticker, about a minute on a Raspberry Pi.
+    """
+    if sync_conn.dialect.name != "sqlite":
+        return
+    old_trigger = sync_conn.exec_driver_sql(
+        "SELECT 1 FROM sqlite_master WHERE name = 'trg_ticker_mentions_insert'"
+        " AND sql NOT LIKE '%sentiment_score%'"
+    ).first()
+    if old_trigger is None:
+        return
+
+    logger.info("[db] upgrading the ticker mention index, this happens once")
+    for name in ("insert", "update", "delete"):
+        sync_conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS trg_ticker_mentions_{name}")
+    for ddl in _TICKER_MENTION_TRIGGERS:
+        sync_conn.exec_driver_sql(ddl)
+    sync_conn.exec_driver_sql(
+        "UPDATE ticker_mentions SET (author, sentiment_score) = ("
+        " SELECT LOWER(t.user_screen_name), t.sentiment_score"
+        " FROM tweets t WHERE t.id = ticker_mentions.tweet_id)"
+    )
+    sync_conn.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS ix_ticker_mentions_author"
+        " ON ticker_mentions (author, ticker, created_at, sentiment_score)"
+    )
+
+
 def _backfill_ticker_mentions(sync_conn) -> int:
     """Populate ``ticker_mentions`` for tweets the index has no rows for.
 
@@ -761,8 +832,10 @@ def _backfill_ticker_mentions(sync_conn) -> int:
 
     result = sync_conn.exec_driver_sql(
         """
-        INSERT OR IGNORE INTO ticker_mentions (tweet_id, ticker, created_at)
-        SELECT t.id, j.value, t.created_at
+        INSERT OR IGNORE INTO ticker_mentions
+            (tweet_id, ticker, created_at, author, sentiment_score)
+        SELECT t.id, j.value, t.created_at,
+               LOWER(t.user_screen_name), t.sentiment_score
         FROM tweets t, json_each(t.tickers) j
         WHERE t.tickers IS NOT NULL AND t.tickers != '[]'
           AND NOT EXISTS (
@@ -801,5 +874,6 @@ async def init_db(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_add_missing_columns)
+        await conn.run_sync(_upgrade_ticker_mentions)
         await conn.run_sync(_backfill_ticker_mentions)
         await conn.run_sync(_analyze_ticker_mentions)

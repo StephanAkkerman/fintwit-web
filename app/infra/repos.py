@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, false, func, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -180,18 +180,31 @@ class TweetRepo:
         options_only: bool = False,
         since_hours: int | None = None,
     ):
-        stmt = select(TweetRow)
+        conditions = []
+        # With a window, `id + 0` keeps SQLite off the primary key: walking it
+        # newest-first only stops once `limit` rows match, so the window's last
+        # page (which has fewer) read every tweet ever stored, ~45s on the Pi.
+        # The created_at index bounds the read to the window instead.
+        id_expr = TweetRow.id if since_hours is None else TweetRow.id + 0
         if before_id is not None:
-            stmt = stmt.where(TweetRow.id < before_id)
+            conditions.append(id_expr < before_id)
         if since_hours is not None:
             # SQLite rows are stored as naive UTC datetimes in this project.
             since_at = (
                 datetime.now(timezone.utc) - timedelta(hours=since_hours)
             ).replace(tzinfo=None)
-            stmt = stmt.where(TweetRow.created_at >= since_at)
+            conditions.append(TweetRow.created_at >= since_at)
         if options_only:
-            stmt = stmt.where(TweetRow.is_options_tweet.is_(True))
-        stmt = stmt.order_by(TweetRow.id.desc()).limit(limit)
+            # Same reason: its index lists every options tweet ever stored.
+            flag = TweetRow.is_options_tweet
+            if since_hours is not None:
+                flag = func.coalesce(flag, false())
+            conditions.append(flag.is_(True))
+        # Pick the page's ids first (the index alone answers that), so only
+        # the returned rows are read in full.
+        ids = select(TweetRow.id).where(*conditions)
+        ids = ids.order_by(id_expr.desc()).limit(limit)
+        stmt = select(TweetRow).where(TweetRow.id.in_(ids)).order_by(TweetRow.id.desc())
         async with self.Session() as s:
             rows = (await s.execute(stmt)).scalars().all()
         return [_row_to_dict(r) for r in rows]
