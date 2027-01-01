@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useBacktest } from '../hooks/useBacktest'
-import type { BacktestAccount, BacktestAccountWindow, BacktestReport, BacktestVariant } from '../types'
+import type {
+  BacktestAccount,
+  BacktestAccountWindow,
+  BacktestRandomDays,
+  BacktestReport,
+  BacktestVariant,
+} from '../types'
 
 const card =
   'rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900'
@@ -34,6 +40,31 @@ function rate(value: number | null | undefined): string {
 function tone(value: number | null | undefined): string {
   if (value == null || value === 0) return ''
   return value > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
+}
+
+function points(value: number): string {
+  return `${value > 0 ? '+' : ''}${value.toFixed(1)}`
+}
+
+const VERDICTS: Record<BacktestRandomDays['verdict'], string> = {
+  better: 'better',
+  worse: 'worse',
+  chance: 'like chance',
+  too_few: 'too few',
+}
+
+function RandomDaysCell({ r, unit }: { r: BacktestRandomDays | null | undefined; unit: 'buys' | 'sells' }) {
+  if (!r) return <td className="py-1.5 text-right text-zinc-400">—</td>
+  const clear = r.verdict === 'better' || r.verdict === 'worse'
+  return (
+    <td
+      className="whitespace-nowrap py-1.5 text-right tabular-nums"
+      title={`${r.signals.toLocaleString()} ${unit}, beat ${rate(r.beats_random)} of the random runs`}
+    >
+      {r.verdict !== 'too_few' && `${points(r.edge_pct)} `}
+      <span className={clear ? `font-semibold ${tone(r.edge_pct)}` : 'text-zinc-500'}>{VERDICTS[r.verdict]}</span>
+    </td>
+  )
 }
 
 function reasonLabel(reason: string): string {
@@ -95,7 +126,7 @@ function VariantTable({
   let lastGroup = ''
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[620px] text-left text-sm">
+      <table className="w-full min-w-[720px] text-left text-sm">
         <thead className="text-xs uppercase tracking-wider text-zinc-500">
           <tr>
             <th className={th}>Variant</th>
@@ -204,10 +235,13 @@ function ExitStudy({ report }: { report: BacktestReport }) {
       <p className="mt-1 text-xs text-zinc-500">
         A buy every month in each of the {study.symbols} stocks the accounts mention, whenever it closed above its
         200-day ({study.entries.toLocaleString()} entries, {study.first_entry} to {study.last_entry}), sold by each
-        rule. Return per year held puts long and short holds on one footing.
+        rule. Return per year held puts long and short holds on one footing. Vs random days compares each sell with
+        selling the same stock on random later days: plus means the stock lagged the others in the 60 trading days after
+        the sale, by that many points more than usual.
+        {study.placebo_edge_pct != null && <> Made-up sells score {points(study.placebo_edge_pct)} (should be near 0).</>}
       </p>
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[620px] text-left text-sm">
+        <table className="w-full min-w-[720px] text-left text-sm">
           <thead className="text-xs uppercase tracking-wider text-zinc-500">
             <tr>
               <th className={th}>Exit</th>
@@ -216,7 +250,8 @@ function ExitStudy({ report }: { report: BacktestReport }) {
               <th className={thRight}>Won</th>
               <th className={thRight}>Days held</th>
               <th className={thRight}>Per year held</th>
-              <th className="py-2 text-right font-medium">Worst 10%</th>
+              <th className={thRight}>Worst 10%</th>
+              <th className="py-2 text-right font-medium">Vs random days</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -230,7 +265,8 @@ function ExitStudy({ report }: { report: BacktestReport }) {
                 <td className={`${td} font-semibold ${tone(row.return_per_year_held_pct)}`}>
                   {pct(row.return_per_year_held_pct)}
                 </td>
-                <td className={`py-1.5 text-right tabular-nums ${tone(row.p10_pct)}`}>{pct(row.p10_pct)}</td>
+                <td className={`${td} ${tone(row.p10_pct)}`}>{pct(row.p10_pct)}</td>
+                <RandomDaysCell r={row.random_days} unit="sells" />
               </tr>
             ))}
           </tbody>
@@ -261,7 +297,20 @@ function WindowCells({ w }: { w: BacktestAccountWindow | null }) {
 
 const ACCOUNT_ROWS = 15
 
-function Accounts({ accounts }: { accounts: BacktestAccount[] }) {
+function followedSummary(r: BacktestRandomDays): string {
+  const gap = `${Math.abs(r.edge_pct).toFixed(1)} points ${r.edge_pct < 0 ? 'below' : 'above'} buying on random later days`
+  if (r.verdict === 'too_few') return `too few calls (${r.signals}) to compare with random days yet.`
+  if (r.verdict === 'chance') return `${gap}, which is within what luck gives.`
+  return `${gap}, more than luck usually gives.`
+}
+
+function Accounts({
+  accounts,
+  followed,
+}: {
+  accounts: BacktestAccount[]
+  followed: BacktestRandomDays | null | undefined
+}) {
   const [all, setAll] = useState(false)
   if (accounts.length === 0) return null
   const shown = all
@@ -272,10 +321,12 @@ function Accounts({ accounts }: { accounts: BacktestAccount[] }) {
       <h3 className={subheading}>Accounts</h3>
       <p className="mt-1 text-xs text-zinc-500">
         Each account's bullish calls, bought at the next close: share that were up, and the average return beyond
-        SPY's over the same days. Followed accounts are marked.
+        SPY's over the same days. Followed accounts are marked. Vs random days compares the 20-day result with buying
+        the same stock on random later days.
       </p>
+      {followed && <p className="mt-2 text-sm">Followed accounts together: {followedSummary(followed)}</p>}
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[620px] text-left text-sm">
+        <table className="w-full min-w-[720px] text-left text-sm">
           <thead className="text-xs uppercase tracking-wider text-zinc-500">
             <tr>
               <th className={th} rowSpan={2}>
@@ -284,8 +335,11 @@ function Accounts({ accounts }: { accounts: BacktestAccount[] }) {
               <th className="pr-3 pt-2 text-right font-medium" colSpan={3}>
                 After 5 days
               </th>
-              <th className="pt-2 text-right font-medium" colSpan={3}>
+              <th className="pr-3 pt-2 text-right font-medium" colSpan={3}>
                 After 20 days
+              </th>
+              <th className="py-2 text-right font-medium" rowSpan={2}>
+                Vs random days
               </th>
             </tr>
             <tr>
@@ -310,6 +364,7 @@ function Accounts({ accounts }: { accounts: BacktestAccount[] }) {
                 </td>
                 <WindowCells w={a.d5} />
                 <WindowCells w={a.d20} />
+                <RandomDaysCell r={a.random_days} unit="buys" />
               </tr>
             ))}
           </tbody>
@@ -400,7 +455,7 @@ export default function BacktestPanel() {
           </div>
           <TradeLog variant={current} />
           <ExitStudy report={report} />
-          <Accounts accounts={report.accounts} />
+          <Accounts accounts={report.accounts} followed={report.followed_vs_random_days} />
           <details className="mt-4 text-xs text-zinc-500">
             <summary className="cursor-pointer font-medium">What the replay assumes</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5">

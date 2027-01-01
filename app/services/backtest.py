@@ -20,6 +20,10 @@ Two studies come out of one run:
   every stock the accounts talk about, wherever the entry filter passes, held
   until each exit rule says sell.
 
+Both the exits and the accounts' calls are also compared with the same trades
+on random days (:mod:`.random_twin`), which separates good timing from stocks
+that went up anyway.
+
 What cannot be replayed is approximated and said so in ``assumptions``:
 fundamentals and TradingView's rating have no point-in-time history, so
 "technicals pass" is read as price above its 200-day average, and earnings
@@ -34,16 +38,19 @@ from __future__ import annotations
 import asyncio
 import bisect
 import logging
+import random
 import statistics
 import time
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable, Optional
 
+import numpy as np
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from .price_history_service import get_price_series
+from .random_twin import compare_days
 from .trend_stage import stage_at
 
 logger = logging.getLogger(__name__)
@@ -70,6 +77,10 @@ FORWARD_DAYS = 20
 EXIT_STUDY_STEP = 21
 #: Sampled equity-curve points returned per variant.
 CURVE_POINTS = 120
+#: A sell is judged by what the stock did over this many trading days after it.
+AFTER_SALE_DAYS = 60
+#: Made-up exits (sold on random days) that check the random-days test itself.
+PLACEBO_EXITS = 10
 
 
 # --------------------------------------------------------------------------- #
@@ -270,6 +281,13 @@ ASSUMPTIONS = [
     "unrealised.",
     "The exit study buys monthly in every stock the accounts mention today, "
     "which leans toward stocks that did well enough to be talked about.",
+    "'vs random days' moves each buy or sell to random later days on the same "
+    "stock. A buy is judged by the next 20 trading days, a sell by the next "
+    "60, against the average of all the stocks in the test over the same days: "
+    "a good sell is followed by the stock lagging the rest. It gives no credit "
+    "for avoiding a drop that hits all of them.",
+    "Even on made-up prices a few rows in 100 score better or worse than "
+    "chance, so one such row on its own proves little.",
 ]
 
 
@@ -825,8 +843,10 @@ def account_quality(
 ) -> list[dict]:
     """Per account: how its (deduplicated) bullish calls did over the next
     5 and 20 trading days (bought at the next close), in absolute terms and
-    against SPY. Sorted by the 20-day excess return, then the 5-day one."""
+    against SPY. Sorted by the 20-day excess return, then the 5-day one.
+    ``random_days`` tests the 20-day result against random later days."""
     rows: dict[str, dict[int, list[tuple[float, float]]]] = {}
+    timing = CallTiming(bullish, series)
     for sig in bullish:
         s = series.get(sig.symbol)
         if s is None:
@@ -862,7 +882,14 @@ def account_quality(
         windows = {f"d{h}": stats(per[h]) for h in horizons}
         if all(w is None for w in windows.values()):
             continue
-        out.append({"account": account, "followed": account in followed, **windows})
+        out.append(
+            {
+                "account": account,
+                "followed": account in followed,
+                **windows,
+                "random_days": timing.test({account}),
+            }
+        )
 
     def key(row: dict) -> tuple[float, float]:
         def excess(name: str) -> float:
@@ -873,6 +900,113 @@ def account_quality(
 
     out.sort(key=key, reverse=True)
     return out
+
+
+class DayOutcomes:
+    """How each stock did over the ``horizon`` trading days after each day,
+    against the average of all ``symbols`` over the same days, in percent.
+
+    Not against SPY: the stocks the accounts mention rise and fall as a group,
+    so moving a signal to another month would score that month, not the day.
+    """
+
+    def __init__(self, series: dict[str, Series], symbols: Iterable[str], horizon: int):
+        self._series = series
+        self._horizon = horizon
+        self._own: dict[str, np.ndarray] = {}
+        self._cache: dict[tuple[str, int], np.ndarray] = {}
+        by_day: dict[date, list[float]] = {}
+        for symbol in sorted(set(symbols)):
+            s = series.get(symbol)
+            if s is None or len(s) <= horizon:
+                continue
+            closes = np.array(s.closes)
+            self._own[symbol] = (closes[horizon:] / closes[:-horizon] - 1) * 100
+            for day, value in zip(s.days, self._own[symbol].tolist()):
+                by_day.setdefault(day, []).append(value)
+        self._group = {day: statistics.fmean(v) for day, v in by_day.items()}
+
+    def after(self, symbol: str, first: int) -> np.ndarray:
+        """Outcomes of every day from index ``first`` that has a full horizon."""
+        key = (symbol, first)
+        if key not in self._cache:
+            own = self._own[symbol][first:]
+            days = self._series[symbol].days[first:]
+            group = [self._group[day] for day, _ in zip(days, own)]
+            self._cache[key] = own - np.array(group)
+        return self._cache[key]
+
+
+class CallTiming:
+    """Bullish calls against buying the same stocks on random days since the
+    first stored call."""
+
+    def __init__(self, bullish: list[Signal], series: dict[str, Series]):
+        self._calls: dict[str, list[tuple[np.ndarray, int]]] = {}
+        outcomes = DayOutcomes(series, {s.symbol for s in bullish}, FORWARD_DAYS)
+        since = min((s.day for s in bullish), default=None)
+        for sig in bullish:
+            s = series.get(sig.symbol)
+            i = None if s is None else s.index_after(sig.day)
+            if i is None or i + FORWARD_DAYS >= len(s):
+                continue
+            first = s.index_after(since)
+            results = outcomes.after(sig.symbol, first)
+            self._calls.setdefault(sig.account, []).append((results, i - first))
+
+    def test(self, accounts: Iterable[str]) -> Optional[dict]:
+        calls = [c for a in accounts for c in self._calls.get(a, [])]
+        return compare_days([o for o, _ in calls], [i for _, i in calls])
+
+
+class SellTiming:
+    """Sell days against random days on the same stock. Buys on different days
+    often sell on the same one; that counts as one sell."""
+
+    #: The exit study's first possible buy, and so the first possible sell.
+    FIRST = 200
+
+    def __init__(self, series: dict[str, Series], symbols: Iterable[str]):
+        self._series = series
+        self._outcomes = DayOutcomes(series, symbols, AFTER_SALE_DAYS)
+        self._cache: dict[str, np.ndarray] = {}
+
+    def _sell_outcomes(self, symbol: str) -> np.ndarray:
+        """Negated: a good day to sell is one before the stock lags the rest."""
+        if symbol not in self._cache:
+            self._cache[symbol] = -self._outcomes.after(symbol, self.FIRST)
+        return self._cache[symbol]
+
+    def test(self, sells: Iterable[tuple[str, int]]) -> Optional[dict]:
+        outcomes, positions = [], []
+        for symbol, i in sorted(set(sells)):
+            if i + AFTER_SALE_DAYS < len(self._series[symbol]):
+                outcomes.append(self._sell_outcomes(symbol))
+                positions.append(i - self.FIRST)
+        return compare_days(outcomes, positions)
+
+    def placebo(self, symbols: Iterable[str]) -> Optional[float]:
+        """Average score of sells about once a month from a random start.
+        Anything far from zero means the test itself is off. They ignore the
+        trend filter: stocks in an uptrend tend to keep leading, so selling
+        only those is a real (bad) signal, not a made-up one."""
+        rng = random.Random(7)
+        names = sorted(set(symbols))
+        edges = []
+        for _ in range(PLACEBO_EXITS):
+            sells = [
+                (symbol, i)
+                for symbol in names
+                for i in range(
+                    self.FIRST + rng.randrange(EXIT_STUDY_STEP),
+                    len(self._series[symbol]),
+                    EXIT_STUDY_STEP,
+                )
+            ]
+            result = self.test(sells)
+            if result:
+                edges.append(result["edge_pct"])
+        return round(statistics.fmean(edges), 2) if edges else None
 
 
 def exit_study(
@@ -890,9 +1024,11 @@ def exit_study(
         s = series.get(symbol)
         if s is None or len(s) < 260:
             continue
-        for i in range(200, len(s) - 1, step):
+        for i in range(SellTiming.FIRST, len(s) - 1, step):
             if passes_trend_filter(s, i, trend_filter):
                 entries.append((s, i))
+
+    timing = SellTiming(series, {s.symbol for s, _ in entries})
 
     rows = []
     for variant in exits:
@@ -921,6 +1057,11 @@ def exit_study(
                 "p10_pct": round(_percentile(returns, 10), 2),
                 "still_open": reasons.get("open", 0),
                 "exits": dict(sorted(reasons.items())),
+                "random_days": timing.test(
+                    (s.symbol, f.index)
+                    for (s, _), p in zip(entries, paths)
+                    for f in p.fills
+                ),
             }
         )
     first = min((s.days[i] for s, i in entries), default=None)
@@ -931,6 +1072,7 @@ def exit_study(
         "first_entry": first.isoformat() if first else None,
         "last_entry": last.isoformat() if last else None,
         "trend_filter": trend_filter,
+        "placebo_edge_pct": timing.placebo(s.symbol for s, _ in entries),
         "rows": rows,
     }
 
@@ -1023,6 +1165,9 @@ def build_report(
         "followed": sorted(followed_set),
         "variants": results,
         "accounts": account_quality(priced, series, benchmark, followed_set),
+        "followed_vs_random_days": CallTiming(priced, series).test(
+            sorted(followed_set)
+        ),
         "exit_study": exit_study(series, mentioned, exits),
         "assumptions": ASSUMPTIONS,
     }

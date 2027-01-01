@@ -4,7 +4,7 @@ A record of the trading ideas tested for this project that failed, so nobody spe
 the same idea twice. Read it before proposing or tuning a strategy, and add to it when a test
 fails (see [Adding an entry](#adding-an-entry)).
 
-This is research, not investment advice. Last updated: 2026-12-29.
+This is research, not investment advice. Last updated: 2026-12-31.
 
 ## Summary
 
@@ -21,6 +21,7 @@ clearly, after costs, and without trailing it for years. **Nothing tested so far
 | [Trailing stop after a 50% gain (rule 7)](#sell-rules) | Nov 2026 | Lowered the yearly return in every period |
 | [Tight stops](#sell-rules) | Nov 2026 | Worse in every period |
 | [Breakout screener as the only source of buys](#sell-rules) | Nov 2026 | No better than buying the accounts' calls |
+| [Selling after a run-up instead of on rule 8](#selling-after-a-run-up) | Dec 2026 | Beats a random sell date by about half a point a trade, but made less than rule 8 |
 | [Signa score and "most bullish agents"](#signa) | Dec 2026 | No link between the score and later returns |
 | [Signa's price formulas, alone and combined](#signa) | Dec 2026 | Unstable, or the edge is smaller than trading costs |
 | [Factor ETFs: momentum, quality, value, small value](#factors-and-trend-filters) | Dec 2026 | Leads too small to tell from luck, with years behind VWCE |
@@ -113,6 +114,42 @@ Tested with the engine behind `GET /api/advisor/backtest`, on three periods betw
   one selloff, so it says nothing about other markets.
 - **The breakout screener as the only source of buys** did not beat the accounts' calls. Its
   +5.6% over the same two months came from 6 trades.
+
+### Selling after a run-up
+
+Idea from Algovibes, "I Tested 152 Exit Strategies on 17,768 Stocks": sell when a stock is stretched,
+not after it breaks down. Rule 8 is a breakdown exit, so it was tested on 4,124 liquid US stocks,
+2011–2026, at 0.3% per side. The pass mark was fixed first: beat rule 8 by 1 point a year in both periods.
+
+The pattern itself repeated, also in the years the video did not cover. Points per trade against
+the same stock's sell signals moved to random dates, on 100,000 random buys:
+
+| Exit | 2011–17 | 2018–26 |
+| --- | --- | --- |
+| Close above the upper Bollinger band | +0.45 | +0.64 |
+| RSI falls back below 70 | +0.36 | +0.58 |
+| Stochastic above 80 | +0.21 | +0.31 |
+| Rule 8 (weekly stage 4) | -0.45 | -2.31 |
+
+It did not make more money. One-year return on 100,000 random buys of stocks in stage 2, with the sale
+money moved to the world index:
+
+| Exit | 2011–17 | 2018–26 | Worst 5% of buys, 2018–26 |
+| --- | --- | --- | --- |
+| Rule 8 | 11.6% | 11.0% | -32% |
+| Close above the upper Bollinger band | 9.2% | 10.8% | -22% |
+| RSI falls back below 70 | 9.7% | 10.7% | -32% |
+| Stochastic above 80 | 8.8% | 10.6% | -18% |
+| Never sell | 12.6% | 10.8% | -51% |
+| World index all along | 9.3% | 11.1% | -16% |
+
+- Rule 8's score in the first table is harsher than it deserves. With each stock's daily returns
+  shuffled, so that no day can be a good one, this method still gave it about -0.6 in most runs. The
+  scores of the run-up exits are not explained that way.
+- Selling after a run-up mostly means selling early, which gives up the rare big winner.
+- Rule 8 costs little on average and softens the worst cases, so it stays.
+- Prices for companies delisted before 2024 are mostly missing. That favours holding longer, so the
+  2011–17 lead of rule 8 is probably overstated.
 
 ## Signa
 
@@ -465,6 +502,10 @@ Don't read these as failures, or as recommendations.
    2024 in the all-US data, so old results look better than they were.
 8. **Retest an index result on funds that can be bought.** Country momentum and maximum-Sharpe
    industries both lost their lead there.
+9. **Compare a signal with its random twin.** Move the same signals to random later dates on the same
+   stock (`app/services/random_twin.py`, shown on /advisor). Earlier dates include the move that set
+   the signal off, which fakes a score. Check it on made-up prices, where every rule should score
+   zero. Then check the money too: a real edge per trade can still lose to the current rule.
 
 ## Adding an entry
 

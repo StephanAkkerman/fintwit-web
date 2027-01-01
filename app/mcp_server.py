@@ -1191,7 +1191,9 @@ async def backtest(refresh: bool = False) -> str:
     prices: each variant (who to follow, entry filter, exit rules, sizing)
     with its return, max drawdown and win rate against SPY; each account's
     5- and 20-day return after its bullish calls; and a 3-year exit-rule
-    study. Read it before changing a rule. A run takes a minute or two:
+    study. ``random_days`` on accounts and exits (``followed_vs_random_days``
+    for all followed accounts) says whether the timing beat random later days
+    on the same stock: treat ``chance`` as no edge. Read it before changing a rule. A run takes a minute or two:
     ``status: running`` means ask again shortly (the last result, if any,
     is still in ``result``)."""
     params = {"refresh": "true"} if refresh else None

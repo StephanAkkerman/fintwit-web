@@ -2348,6 +2348,16 @@ export interface BacktestVariant extends BacktestTradeStats {
   trade_log?: BacktestTrade[];
 }
 
+/** Signals against the same signals on random later days of the same stock. */
+export interface BacktestRandomDays {
+  signals: number;
+  /** Points per signal above the random average; for sells, plus is a good sell. */
+  edge_pct: number;
+  /** Share of the random runs it beat, 0 to 1. */
+  beats_random: number;
+  verdict: 'better' | 'worse' | 'chance' | 'too_few';
+}
+
 export interface BacktestAccountWindow {
   signals: number;
   hit_rate: number;
@@ -2361,6 +2371,7 @@ export interface BacktestAccount {
   followed: boolean;
   d5: BacktestAccountWindow | null;
   d20: BacktestAccountWindow | null;
+  random_days?: BacktestRandomDays | null;
 }
 
 export interface BacktestExitRow {
@@ -2376,6 +2387,7 @@ export interface BacktestExitRow {
   p10_pct: number;
   still_open: number;
   exits: Record<string, number>;
+  random_days?: BacktestRandomDays | null;
 }
 
 export interface BacktestReport {
@@ -2389,12 +2401,14 @@ export interface BacktestReport {
   followed?: string[];
   variants: BacktestVariant[];
   accounts: BacktestAccount[];
+  followed_vs_random_days?: BacktestRandomDays | null;
   exit_study: {
     entries: number;
     symbols: number;
     first_entry: string | null;
     last_entry: string | null;
     trend_filter: string;
+    placebo_edge_pct?: number | null;
     rows: BacktestExitRow[];
   } | null;
   assumptions: string[];

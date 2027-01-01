@@ -63,14 +63,17 @@ const report: BacktestReport = {
       followed: true,
       d5: { signals: 12, hit_rate: 0.6, avg_return_pct: 1, avg_excess_pct: 0.8, beat_spy_rate: 0.5 },
       d20: null,
+      random_days: { signals: 12, edge_pct: 1.4, beats_random: 0.7, verdict: 'too_few' },
     },
   ],
+  followed_vs_random_days: { signals: 140, edge_pct: -1.2, beats_random: 0.2, verdict: 'chance' },
   exit_study: {
     entries: 8147,
     symbols: 557,
     first_entry: '2024-08-28',
     last_entry: '2026-11-04',
     trend_filter: 'above_200d',
+    placebo_edge_pct: 0.1,
     rows: [
       {
         key: 'current',
@@ -85,6 +88,7 @@ const report: BacktestReport = {
         p10_pct: -35.6,
         still_open: 2635,
         exits: {},
+        random_days: { signals: 900, edge_pct: 2.3, beats_random: 1, verdict: 'better' },
       },
     ],
   },
@@ -105,6 +109,12 @@ describe('BacktestPanel', () => {
     expect(screen.getByText('+27.4%')).toBeInTheDocument()
     expect(screen.getByText('@chandlertrading')).toBeInTheDocument()
     expect(screen.getByText(/rule6 stop on 2026-10-30/)).toBeInTheDocument()
+
+    // Timing against random days: exits, accounts and all followed calls.
+    expect(screen.getByText('better').closest('td')).toHaveTextContent('+2.3 better')
+    expect(screen.getByText('too few')).toBeInTheDocument()
+    expect(screen.getByText(/1.2 points below buying on random later days, which is within/)).toBeInTheDocument()
+    expect(screen.getByText(/Made-up sells score \+0.1/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByText('Run again'))
     expect(rerun).toHaveBeenCalled()
