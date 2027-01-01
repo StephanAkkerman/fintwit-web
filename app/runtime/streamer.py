@@ -2,7 +2,7 @@ import asyncio
 import logging
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import xclient
@@ -49,6 +49,12 @@ def _set_status(state: str, source: str | None, detail: str | None = None) -> No
 
 # Monotonic time of the last timeline poll or finished post.
 _LAST_PROGRESS: dict[str, float] = {"at": time.monotonic()}
+
+
+def last_progress() -> datetime:
+    """When the stream last polled X or finished a post."""
+    idle = time.monotonic() - _LAST_PROGRESS["at"]
+    return datetime.now(timezone.utc) - timedelta(seconds=idle)
 
 
 def _mark_progress() -> None:

@@ -14,6 +14,7 @@ import logging
 from ..infra.repos import BreakoutRepo
 from ..services.breakout_screener import run_screen
 from ..services.price_history_service import get_price_series
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ async def run_breakout_screens(
         try:
             run = await screen_once(repo)
             if run is None:
+                MONITOR.fail("breakouts", "Scanner or SPY history unavailable")
                 logger.warning(
                     "[breakouts] screen failed (scanner or SPY history), retry in %ds",
                     backoff,
@@ -71,6 +73,7 @@ async def run_breakout_screens(
                 run["universe"],
             )
             await repo.prune()
+            MONITOR.ok("breakouts")
             backoff = _MIN_BACKOFF
             await asyncio.sleep(interval)
 
@@ -78,6 +81,7 @@ async def run_breakout_screens(
             raise
 
         except Exception as exc:
+            MONITOR.fail("breakouts", exc)
             logger.error("[breakouts] error: %r, retrying in %ds", exc, backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)

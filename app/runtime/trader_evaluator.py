@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from ..infra.repos import TraderCallRepo
 from ..services.trader_scoring import HORIZONS, find_due_calls, grade_call
 from .enricher import AssetEnricher
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +109,7 @@ async def run_trader_call_evaluation(
             if graded:
                 logger.info("[trader-eval] graded %d call-horizon result(s)", graded)
 
+            MONITOR.ok("trader-eval")
             backoff = _MIN_BACKOFF
             await asyncio.sleep(interval)
 
@@ -115,6 +117,7 @@ async def run_trader_call_evaluation(
             raise
 
         except Exception as exc:
+            MONITOR.fail("trader-eval", exc)
             logger.error("[trader-eval] error: %r — retrying in %ds", exc, backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)

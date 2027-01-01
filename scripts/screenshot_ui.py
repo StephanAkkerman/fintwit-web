@@ -4853,6 +4853,69 @@ def _dark_pool() -> dict:
     }
 
 
+def _system_status() -> dict:
+    """A mostly healthy backend with one of each kind of problem."""
+
+    def row(key: str, label: str, state: str = "ok", **fields) -> dict:
+        ran = state in ("ok", "failing", "stale")
+        return {
+            "key": key,
+            "label": label,
+            "state": state,
+            "last_attempt": "2026-01-01T00:05:00Z" if ran else None,
+            "last_success": "2026-01-01T00:05:00Z" if ran else None,
+            "failing_since": None,
+            "failures": 0,
+            "last_error": None,
+            "first_error": None,
+            "duration_ms": None,
+            **fields,
+        }
+
+    return {
+        "jobs": [
+            row("x-stream", "X timeline"),
+            row(
+                "ibkr-flex",
+                "IBKR Flex statement",
+                "failing",
+                last_success="2025-12-17T06:00:00Z",
+                failing_since="2025-12-17T12:00:00Z",
+                failures=9,
+                last_error=(
+                    "FlexError: SendRequest failed (1025): Too many failed attempts."
+                ),
+                first_error="FlexError: SendRequest failed (1012): Token has expired.",
+            ),
+            row("ibkr-sync", "IBKR Gateway sync", "off"),
+            row("portfolio-snapshot", "Portfolio value history"),
+            row(
+                "gamma-exposure",
+                "Gamma exposure",
+                "stale",
+                last_success="2025-12-31T18:00:00Z",
+            ),
+            row("market-breadth", "Market breadth"),
+        ],
+        "sources": [
+            row("/api/fx/rates", "Exchange rates", duration_ms=310),
+            row(
+                "/api/earnings/calendar",
+                "Earnings calendar",
+                "failing",
+                last_success=None,
+                failing_since="2025-12-30T09:00:00Z",
+                failures=14,
+                last_error="Answered HTTP 503",
+                first_error="Answered HTTP 503",
+                duration_ms=20836,
+            ),
+            row("/api/treemap", "Crypto treemap", duration_ms=770),
+            row("/api/stocktwits", "StockTwits", "unknown"),
+        ],
+    }
+
+
 def fixtures_for(scenario: str) -> dict[str, object]:
     """Map a URL fragment to the JSON served for it."""
     if scenario == "loading":
@@ -4981,6 +5044,7 @@ def fixtures_for(scenario: str) -> dict[str, object]:
                 "last_unexpected_restart": None,
                 "peak_memory_mb": None,
             },
+            "/api/system/status": {"jobs": [], "sources": []},
             # A first-time visitor has no X session configured yet, so the
             # timeline shows the "X timeline not connected" notice.
             "/api/x/status": {
@@ -5032,9 +5096,37 @@ def fixtures_for(scenario: str) -> dict[str, object]:
         "/api/backend/status": {
             "started_at": "2026-01-01T00:00:00Z",
             "unexpected_restarts_24h": 0,
-            "last_unexpected_restart": None,
+            "last_unexpected_restart": "2025-12-28T12:44:23Z",
             "peak_memory_mb": 2150.0,
+            "rss_mb": 1890.0,
+            "host": {
+                "total_mb": 7942.0,
+                "available_mb": 4310.0,
+                "swap_used_mb": 12.0,
+            },
+            "restarts": [
+                {
+                    "last_seen": "2025-12-31T23:59:10Z",
+                    "restarted_at": "2026-01-01T00:00:00Z",
+                    "peak_memory_mb": 2090.0,
+                    "host": None,
+                    "unexpected": False,
+                },
+                {
+                    "last_seen": "2025-12-28T12:44:23Z",
+                    "restarted_at": "2025-12-28T12:46:02Z",
+                    "peak_memory_mb": 6239.0,
+                    "host": {
+                        "total_mb": 7942.0,
+                        "available_mb": 96.0,
+                        "swap_used_mb": 199.0,
+                    },
+                    "unexpected": True,
+                },
+            ],
+            "problems": 3,
         },
+        "/api/system/status": _system_status(),
         "/api/ibkr/status": {
             "configured": True,
             "connected": True,

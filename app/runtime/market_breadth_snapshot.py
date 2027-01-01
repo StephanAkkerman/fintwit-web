@@ -11,6 +11,7 @@ import logging
 
 from ..infra.repos import MarketBreadthRepo
 from ..services.market_breadth_service import get_market_breadth
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +69,10 @@ async def run_market_breadth_snapshots(
                     ),
                 )
                 await repo.prune(keep_days=retention_days)
+                MONITOR.ok("market-breadth")
             else:
                 logger.debug("[market-breadth] nothing captured this pass")
+                MONITOR.fail("market-breadth", "Scanner or market calendar failed")
             backoff = _MIN_BACKOFF
             await asyncio.sleep(interval)
 
@@ -77,6 +80,7 @@ async def run_market_breadth_snapshots(
             raise
 
         except Exception as exc:
+            MONITOR.fail("market-breadth", exc)
             logger.error("[market-breadth] error: %r — retrying in %ds", exc, backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)

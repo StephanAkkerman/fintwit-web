@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from ..infra.repos import GammaExposureRepo
 from ..services.gamma_exposure_service import DEFAULT_SYMBOL, get_gamma_exposure
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +76,12 @@ async def run_gamma_exposure_snapshots(
                 age = datetime.now(timezone.utc) - datetime.fromisoformat(captured)
                 recent = age < min_gap
 
-            if not recent:
+            if recent:
+                MONITOR.ok("gamma-exposure")
+            else:
                 snapshot = await capture_snapshot(repo, symbol)
                 if snapshot is None:
+                    MONITOR.fail("gamma-exposure", f"No {symbol} option chain")
                     logger.debug(
                         "[gamma-exposure-snapshot] %s: could not fetch chain", symbol
                     )
@@ -90,6 +94,7 @@ async def run_gamma_exposure_snapshots(
                         snapshot["spot_price"],
                     )
                     await repo.prune(symbol=symbol, keep_days=retention_days)
+                    MONITOR.ok("gamma-exposure")
 
             backoff = _MIN_BACKOFF
             await asyncio.sleep(interval)
@@ -98,6 +103,7 @@ async def run_gamma_exposure_snapshots(
             raise
 
         except Exception as exc:
+            MONITOR.fail("gamma-exposure", exc)
             logger.error(
                 "[gamma-exposure-snapshot] error: %r — retrying in %ds", exc, backoff
             )

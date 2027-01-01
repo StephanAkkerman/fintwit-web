@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from ..infra.repos import AdvisorRepo
 from ..services.advisor import GRADED_ACTIONS, HORIZONS, grade, price_from_assets
 from .enricher import AssetEnricher
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -71,11 +72,13 @@ async def run_advisor_evaluation(
             graded = await evaluate_due_advisor_calls(repo, enricher)
             if graded:
                 logger.info("[advisor-eval] graded %d call-horizon result(s)", graded)
+            MONITOR.ok("advisor-eval")
             backoff = _MIN_BACKOFF
             await asyncio.sleep(interval)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            MONITOR.fail("advisor-eval", exc)
             logger.error("[advisor-eval] error: %r — retrying in %ds", exc, backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)

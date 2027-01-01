@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import BackendStatusLine from '../components/BackendStatusLine'
 import type { BackendStatus } from '../types'
 
@@ -51,6 +51,15 @@ describe('BackendStatusLine', () => {
     render(<BackendStatusLine status={{ ...HEALTHY, peak_memory_mb: 512.4 }} />)
 
     expect(screen.getByText(/peak memory 512 MB/)).toBeInTheDocument()
+  })
+
+  it('links to the status page when something is not working', () => {
+    const open = vi.fn()
+    render(<BackendStatusLine status={{ ...HEALTHY, problems: 3 }} onOpenStatus={open} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '3 not working' }))
+
+    expect(open).toHaveBeenCalled()
   })
 
   it('renders nothing without a status', () => {

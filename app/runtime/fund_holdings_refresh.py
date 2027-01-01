@@ -13,6 +13,7 @@ import httpx
 
 from ..infra.repos import CusipTickerRepo
 from ..services.fund_holdings_service import get_fund_holdings, make_cusip_mapper
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,7 @@ async def run_fund_holdings_refresh(
         try:
             data = await get_fund_holdings(client, mapper, refresh=True)
             if data is None:
+                MONITOR.fail("fund-holdings", "No fund's 13F could be read")
                 logger.warning("[fund-holdings] no fund's 13F could be read")
                 await asyncio.sleep(_RETRY_SECONDS)
                 continue
@@ -39,12 +41,14 @@ async def run_fund_holdings_refresh(
                 len(data["funds"]),
                 data["report_date"],
             )
+            MONITOR.ok("fund-holdings")
             await asyncio.sleep(interval)
 
         except asyncio.CancelledError:
             raise
 
         except Exception as exc:
+            MONITOR.fail("fund-holdings", exc)
             logger.error(
                 "[fund-holdings] error: %r — retrying in %ds", exc, _RETRY_SECONDS
             )

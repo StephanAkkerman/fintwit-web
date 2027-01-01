@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from ..infra.repos import IbkrRepo, PortfolioRepo
 from .portfolio_valuation import resolve_holdings, value_holdings
+from .monitor import MONITOR
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +105,7 @@ async def run_portfolio_snapshots(
                         snapshot["positions"],
                     )
 
+            MONITOR.ok("portfolio-snapshot")
             backoff = _MIN_BACKOFF
             await asyncio.sleep(interval)
 
@@ -111,6 +113,7 @@ async def run_portfolio_snapshots(
             raise
 
         except Exception as exc:
+            MONITOR.fail("portfolio-snapshot", exc)
             logger.error(
                 "[portfolio-snapshot] error: %r — retrying in %ds", exc, backoff
             )
